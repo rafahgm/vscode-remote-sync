@@ -41,7 +41,7 @@ Situação em que o arquivo de destino de uma transferência foi alterado desde 
 _Evitar_: Arquivo mais novo, divergência
 
 **Registro de transferência**:
-O que a extensão lembra, por arquivo e por Servidor, do estado dos dois lados na última transferência bem-sucedida. É a referência para detectar Conflitos e pertence à máquina de cada pessoa, não ao projeto.
+O que a extensão lembra, por arquivo e por Servidor, do estado dos dois lados na última transferência bem-sucedida, ou na última vez em que foram encontrados iguais. É a referência para detectar Conflitos e pertence à máquina de cada pessoa, não ao projeto.
 _Evitar_: Cache, histórico de sync, estado de deploy
 
 **Exclusão**:

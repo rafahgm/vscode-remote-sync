@@ -100,6 +100,7 @@ async function attempt(
         port: target.port,
         username: target.username,
         readyTimeout: 20_000,
+        keepaliveInterval: 15_000,
         algorithms: { serverHostKey: hostKeyAlgorithms(known) as ServerHostKeyAlgorithm[] },
         hostVerifier: (key: Buffer) => {
           presented = key;

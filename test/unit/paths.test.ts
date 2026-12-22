@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Server } from '../../src/config/types';
-import { isExcluded } from '../../src/paths/exclusions';
+import { exclusionFilter } from '../../src/paths/exclusions';
 import { toRemotePath } from '../../src/paths/mapping';
 
 const server = {
@@ -19,7 +19,9 @@ describe('toRemotePath', () => {
   });
 });
 
-describe('isExcluded', () => {
+const isExcluded = (path: string, patterns: string[]) => exclusionFilter(patterns)(path);
+
+describe('exclusionFilter', () => {
   it('aplica o padrão de fábrica em qualquer nível', () => {
     expect(isExcluded('a/node_modules/b/c.js', [])).toBe(true);
     expect(isExcluded('.git/config', [])).toBe(true);

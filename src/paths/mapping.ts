@@ -15,3 +15,8 @@ export function toRemotePath(server: Server, localPath: string): string | undefi
   }
   return undefined;
 }
+
+/** true se algum Mapeamento está dentro desta pasta local. */
+export function coversMapping(server: Server, localDirectory: string): boolean {
+  return server.mappings.some(({ local }) => localDirectory === '' || local.startsWith(`${localDirectory}/`));
+}
