@@ -1,0 +1,55 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Configuração do Remote Sync",
+  "type": "object",
+  "required": ["servers"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "exclude": { "$ref": "#/definitions/exclude" },
+    "servers": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/server" } }
+  },
+  "definitions": {
+    "exclude": {
+      "type": "array",
+      "description": "Exclusões: globs relativos à raiz do projeto. Sem \"/\", valem em qualquer nível.",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "server": {
+      "type": "object",
+      "required": ["name", "root", "mappings"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "default": { "type": "boolean", "description": "Marca o Servidor padrão." },
+        "sshHost": { "type": "string", "description": "Alias do ~/.ssh/config." },
+        "host": { "type": "string" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 22 },
+        "username": { "type": "string" },
+        "privateKey": { "type": "string", "description": "Caminho absoluto ou iniciado por ~/." },
+        "root": { "type": "string", "pattern": "^/", "description": "Raiz do servidor (caminho absoluto)." },
+        "mappings": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["local", "remote"],
+            "additionalProperties": false,
+            "properties": {
+              "local": { "type": "string", "description": "Pasta relativa à raiz do projeto." },
+              "remote": { "type": "string", "description": "Caminho remoto relativo à Raiz do servidor." }
+            }
+          }
+        },
+        "exclude": { "$ref": "#/definitions/exclude" }
+      },
+      "oneOf": [
+        {
+          "required": ["sshHost"],
+          "not": { "anyOf": [{ "required": ["host"] }, { "required": ["port"] }, { "required": ["username"] }, { "required": ["privateKey"] }] }
+        },
+        { "required": ["host", "username"], "not": { "required": ["sshHost"] } }
+      ]
+    }
+  }
+}

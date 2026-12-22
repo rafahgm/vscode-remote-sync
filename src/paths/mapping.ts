@@ -1,0 +1,17 @@
+import { posix } from 'node:path';
+import type { Server } from '../config/types';
+
+/**
+ * Caminho absoluto no Servidor que corresponde a um caminho local
+ * (relativo à raiz do projeto, com "/"). Sem Mapeamento, devolve undefined.
+ */
+export function toRemotePath(server: Server, localPath: string): string | undefined {
+  if (localPath === '..' || localPath.startsWith('../') || localPath.startsWith('/')) return undefined;
+  for (const { local, remote } of server.mappings) {
+    if (local === '' || localPath === local || localPath.startsWith(`${local}/`)) {
+      const rest = local === '' ? localPath : localPath.slice(local.length + 1);
+      return posix.join(server.root, remote, rest);
+    }
+  }
+  return undefined;
+}
