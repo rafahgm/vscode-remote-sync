@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Server } from '../../src/config/types';
-import { collectForUpload } from '../../src/transfer/collect';
+import { collect } from '../../src/transfer/collect';
 import { Registro } from '../../src/transfer/registro';
 
 const dir = mkdtempSync(join(tmpdir(), 'remote-sync-unit-'));
@@ -22,6 +22,9 @@ beforeAll(() => {
   symlinkSync('nada', join(project, 'public/quebrado'));
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+const collectForUpload = (projectRoot: string, selected: string[], s: Server, exclude: string[]) =>
+  collect({ direction: 'upload', projectRoot, selected, server: s, exclude });
 
 const paths = async (selected: string[], s = server(), exclude: string[] = ['*.log']) =>
   (await collectForUpload(project, selected, s, exclude)).items.map((i) => i.localPath).sort();

@@ -12,14 +12,17 @@ export function remoteUri(location: RemoteLocation, path: string): vscode.Uri {
   return vscode.Uri.from({ scheme: SCHEME, path, query: JSON.stringify(location) });
 }
 
-type Read = (location: RemoteLocation, path: string) => Promise<{ content: Uint8Array; mtime: number }>;
+export interface RemoteReader {
+  stat(location: RemoteLocation, path: string): Promise<{ size: number; mtime: number }>;
+  read(location: RemoteLocation, path: string): Promise<Uint8Array>;
+}
 
 /** Por enquanto só leitura, para o diff; o Navegador remoto vai ampliar. */
 export class RemoteFsProvider implements vscode.FileSystemProvider {
   private readonly changes = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
   readonly onDidChangeFile = this.changes.event;
 
-  constructor(private readonly read: Read) {}
+  constructor(private readonly reader: RemoteReader) {}
 
   /** Faz o VS Code reler um arquivo que já esteja aberto. */
   refresh(uri: vscode.Uri): void {
@@ -27,16 +30,12 @@ export class RemoteFsProvider implements vscode.FileSystemProvider {
   }
 
   async stat(uri: vscode.Uri): Promise<vscode.FileStat> {
-    const { content, mtime } = await this.load(uri);
-    return { type: vscode.FileType.File, ctime: 0, mtime: mtime * 1000, size: content.byteLength };
+    const { size, mtime } = await this.reader.stat(location(uri), uri.path);
+    return { type: vscode.FileType.File, ctime: 0, mtime: mtime * 1000, size };
   }
 
-  async readFile(uri: vscode.Uri): Promise<Uint8Array> {
-    return (await this.load(uri)).content;
-  }
-
-  private load(uri: vscode.Uri) {
-    return this.read(JSON.parse(uri.query) as RemoteLocation, uri.path);
+  readFile(uri: vscode.Uri): Promise<Uint8Array> {
+    return this.reader.read(location(uri), uri.path);
   }
 
   watch(): vscode.Disposable {
@@ -57,4 +56,8 @@ export class RemoteFsProvider implements vscode.FileSystemProvider {
   rename(uri: vscode.Uri): never {
     throw vscode.FileSystemError.NoPermissions(uri);
   }
+}
+
+function location(uri: vscode.Uri): RemoteLocation {
+  return JSON.parse(uri.query) as RemoteLocation;
 }

@@ -2,42 +2,85 @@ import { posix, relative, sep } from 'node:path';
 import * as vscode from 'vscode';
 import { CONFIG_PATH, readConfig, reportError, saveDirty, type App } from '../app';
 import { defaultServer } from '../config/parseConfig';
-import type { Config } from '../config/types';
+import type { Config, Server } from '../config/types';
 import { log } from '../log';
 import { exclusionFilter } from '../paths/exclusions';
 import { toRemotePath } from '../paths/mapping';
-import { collectForUpload } from '../transfer/collect';
+import { collect, type Direction } from '../transfer/collect';
 import { transferAll, type Summary } from '../transfer/executor';
-import { resolveSingle } from './conflicts';
+import { localSide } from '../transfer/fs';
+import { resolveSingle, showDiff } from './conflicts';
+import { pickServer } from './pickServer';
+
+const WORDS = {
+  upload: { name: 'Upload', preposition: 'para', done: 'enviado', count: 'enviado(s)', nothing: 'enviar' },
+  download: { name: 'Download', preposition: 'de', done: 'baixado', count: 'baixado(s)', nothing: 'baixar' },
+};
 
 /** `selected` vem preenchido quando há vários itens marcados no Explorer. */
-export async function upload(app: App, clicked?: vscode.Uri, selected?: vscode.Uri[]): Promise<void> {
+export async function transfer(
+  app: App,
+  direction: Direction,
+  choose: boolean,
+  clicked?: vscode.Uri,
+  selected?: vscode.Uri[],
+): Promise<void> {
   try {
     const active = vscode.window.activeTextEditor?.document.uri;
     const uris = selected?.length ? selected : [clicked ?? active].filter((u) => u !== undefined);
-    await uploadAll(app, uris);
+    await run(app, direction, choose, uris);
   } catch (error) {
     reportError(error);
   }
 }
 
-async function uploadAll(app: App, uris: vscode.Uri[]): Promise<void> {
+/** Abre o diff entre um arquivo e o seu correspondente no Servidor padrão. */
+export async function compare(app: App, clicked?: vscode.Uri): Promise<void> {
+  try {
+    const uri = clicked ?? vscode.window.activeTextEditor?.document.uri;
+    const context = await prepare(uri ? [uri] : [], false);
+    if (!context) return;
+    const { server, project, paths } = context;
+    const remotePath = toRemotePath(server, paths[0]);
+    if (!remotePath) throw new Error(`Nenhum Mapeamento de "${server.name}" cobre "${paths[0]}".`);
+    const { session, remote } = await app.environment('upload', project, server);
+    const entry = await session.guard(remote.stat(remotePath));
+    if (entry?.kind !== 'file') throw new Error(`"${paths[0]}" não existe em ${server.name} como arquivo.`);
+    await showDiff(app, {
+      folder: project,
+      server: server.name,
+      item: { localPath: paths[0], remotePath },
+    });
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function prepare(uris: vscode.Uri[], choose: boolean) {
   if (!uris.length || uris.some((u) => u.scheme !== 'file')) {
-    throw new Error('Abra ou selecione um arquivo ou pasta local para o Upload.');
+    throw new Error('Abra ou selecione um arquivo ou pasta local.');
   }
   const folder = vscode.workspace.getWorkspaceFolder(uris[0]);
   const other = (u: vscode.Uri) => vscode.workspace.getWorkspaceFolder(u)?.uri.toString() !== folder?.uri.toString();
-  if (!folder || uris.some(other)) {
-    throw new Error('Selecione itens de um único projeto aberto.');
-  }
+  if (!folder || uris.some(other)) throw new Error('Selecione itens de um único projeto aberto.');
   const config = await loadOrCreateConfig(folder);
-  if (!config) return;
-  const server = defaultServer(config);
-  const exclude = [...config.exclude, ...server.exclude];
+  if (!config) return undefined;
+  const server = choose ? await pickServer(config) : defaultServer(config);
+  if (!server) return undefined;
   const project = folder.uri.fsPath;
   const paths = uris.map((u) => relative(project, u.fsPath).split(sep).join(posix.sep));
+  return { folder, project, paths, server, exclude: [...config.exclude, ...server.exclude] };
+}
 
-  const single = uris.length === 1 && !((await vscode.workspace.fs.stat(uris[0])).type & vscode.FileType.Directory);
+async function run(app: App, direction: Direction, choose: boolean, uris: vscode.Uri[]): Promise<void> {
+  const context = await prepare(uris, choose);
+  if (!context) return;
+  const { folder, project, paths, server, exclude } = context;
+  const words = WORDS[direction];
+  const route = `${words.name} ${words.preposition} ${server.name}`;
+
+  // No Download o item pode não existir mais no projeto; aí segue o fluxo de lote.
+  const single = uris.length === 1 && (await localSide.stat(uris[0].fsPath))?.kind === 'file';
   if (single && exclusionFilter(exclude)(paths[0])) {
     void vscode.window.showWarningMessage(`Remote Sync: "${paths[0]}" está nas Exclusões.`);
     return;
@@ -45,26 +88,31 @@ async function uploadAll(app: App, uris: vscode.Uri[]): Promise<void> {
   if (single && !toRemotePath(server, paths[0])) {
     throw new Error(`Nenhum Mapeamento de "${server.name}" cobre "${paths[0]}".`);
   }
+  // Também no Download: assim o que ainda não foi salvo conta como mudança local.
   await saveDirty(project, paths, exclusionFilter(exclude));
 
   const what = uris.length === 1 ? paths[0] || folder.name : `${uris.length} itens`;
   const result = await vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Notification,
-      title: `Upload de ${what} para ${server.name}`,
+      title: `${words.name} de ${what} ${words.preposition} ${server.name}`,
       cancellable: true,
     },
     async (progress, token) => {
-      const collected = await collectForUpload(project, paths, server, exclude);
+      const { environment, session, registro, remote } = await app.environment(direction, project, server);
+      const shouldStop = () => token.isCancellationRequested || session.closed;
+      const collected = await session.guard(
+        collect({ direction, projectRoot: project, selected: paths, server, exclude, remote, shouldStop }),
+      );
       collected.warnings.forEach((w) => log().warn(w));
+      if (token.isCancellationRequested) return undefined;
       if (!collected.items.length && !collected.errors.length) {
         if (collected.unmapped) throw new Error(`Nenhum Mapeamento de "${server.name}" cobre a seleção.`);
         return { collected, summary: undefined };
       }
-      const { environment, session, registro } = await app.uploadEnvironment(project, server);
       try {
         const summary = await transferAll(collected.items, environment, {
-          shouldStop: () => token.isCancellationRequested || session.closed,
+          shouldStop,
           guard: session.guard,
           onDone: (done, total) => progress.report({ increment: 100 / total, message: `${done}/${total}` }),
         });
@@ -77,9 +125,13 @@ async function uploadAll(app: App, uris: vscode.Uri[]): Promise<void> {
     },
   );
 
+  if (!result) {
+    void vscode.window.showInformationMessage(`Remote Sync: ${words.name} cancelado.`);
+    return;
+  }
   const { collected, summary } = result;
   if (!summary) {
-    void vscode.window.showInformationMessage(`Remote Sync: nada para enviar em ${what}.`);
+    void vscode.window.showInformationMessage(`Remote Sync: nada para ${words.nothing} em ${what}.`);
     return;
   }
 
@@ -90,17 +142,19 @@ async function uploadAll(app: App, uris: vscode.Uri[]): Promise<void> {
     ? `A conexão caiu: ${summary.errors.length} arquivo(s) falharam e ${summary.notStarted} não foram iniciados.`
     : undefined;
   summary.errors.push(...collected.errors);
-  logSummary(server.name, summary);
+  logSummary(direction, server, summary);
   if (collected.unmapped) log().warn(`${collected.unmapped} arquivo(s) fora de qualquer Mapeamento.`);
 
-  const conflicts = summary.conflicts.map((c) => ({ ...c, folder: project, server: server.name }));
+  const conflicts = summary.conflicts.map((c) => ({ ...c, folder: project, server: server.name, direction }));
   if (single) {
     if (lost) throw new Error(lost);
-    if (summary.errors.length) throw new Error(summary.errors[0].message);
-    if (summary.notStarted) void vscode.window.showInformationMessage('Remote Sync: Upload cancelado.');
+    if (summary.errors.length) throw new Error(`${paths[0]}: ${summary.errors[0].message}`);
+    if (summary.notStarted) void vscode.window.showInformationMessage(`Remote Sync: ${words.name} cancelado.`);
     else if (conflicts.length) await resolveSingle(app, conflicts[0]);
     else {
-      const text = summary.transferred.length ? `enviado para ${server.name}` : `já está igual em ${server.name}`;
+      const text = summary.transferred.length
+        ? `${words.done} ${words.preposition} ${server.name}`
+        : `já está igual em ${server.name}`;
       vscode.window.setStatusBarMessage(`$(check) ${paths[0]} ${text}`, 5000);
     }
     return;
@@ -108,17 +162,17 @@ async function uploadAll(app: App, uris: vscode.Uri[]): Promise<void> {
 
   // Antes de qualquer erro: os Conflitos já encontrados não podem se perder.
   conflicts.forEach((c) => app.conflicts.add(c));
-  await report(server.name, summary, collected.unmapped);
+  report(route, words.count, summary, collected.unmapped);
   if (lost) throw new Error(lost);
 }
 
-async function report(server: string, summary: Summary, unmapped: number): Promise<void> {
-  const parts = [`${summary.transferred.length} enviado(s)`, `${summary.identical.length} igual(is)`];
+function report(route: string, count: string, summary: Summary, unmapped: number): void {
+  const parts = [`${summary.transferred.length} ${count}`, `${summary.identical.length} igual(is)`];
   if (summary.conflicts.length) parts.push(`${summary.conflicts.length} Conflito(s)`);
   if (summary.errors.length) parts.push(`${summary.errors.length} erro(s)`);
   if (summary.notStarted) parts.push(`${summary.notStarted} cancelado(s)`);
   if (unmapped) parts.push(`${unmapped} sem Mapeamento`);
-  const message = `Remote Sync: Upload para ${server}: ${parts.join(', ')}.`;
+  const message = `Remote Sync: ${route}: ${parts.join(', ')}.`;
 
   const actions = [
     ...(summary.conflicts.length ? ['Ver Conflitos'] : []),
@@ -132,14 +186,15 @@ async function report(server: string, summary: Summary, unmapped: number): Promi
   });
 }
 
-function logSummary(server: string, summary: Summary): void {
-  for (const item of summary.transferred) log().info(`Upload: ${item.localPath} → ${server}:${item.destinationPath}`);
-  for (const { item } of summary.conflicts) log().info(`Conflito: ${item.localPath} (${server}).`);
+function logSummary(direction: Direction, server: Server, summary: Summary): void {
+  const { name, count } = WORDS[direction];
+  for (const item of summary.transferred) log().info(`${name}: ${item.localPath} (${server.name}:${item.remotePath})`);
+  for (const { item } of summary.conflicts) log().info(`Conflito: ${item.localPath} (${server.name}).`);
   for (const { item, message } of summary.errors) log().error(`${item.localPath}: ${message}`);
   if (summary.timeNotPreserved) {
-    log().warn(`O servidor não permitiu preservar a data de ${summary.timeNotPreserved} arquivo(s).`);
+    log().warn(`Não foi possível preservar a data de ${summary.timeNotPreserved} arquivo(s).`);
   }
-  log().info(`${server}: ${summary.transferred.length} enviado(s), ${summary.identical.length} igual(is).`);
+  log().info(`${server.name}: ${summary.transferred.length} ${count}, ${summary.identical.length} igual(is).`);
 }
 
 async function loadOrCreateConfig(folder: vscode.WorkspaceFolder): Promise<Config | undefined> {

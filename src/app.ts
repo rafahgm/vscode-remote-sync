@@ -1,5 +1,8 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdir, rm } from 'node:fs/promises';
 import { join, posix, relative, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import * as vscode from 'vscode';
 import { RemoteFsProvider, type RemoteLocation } from './browser/remoteFsProvider';
 import { ConfigError, parseConfig } from './config/parseConfig';
@@ -9,7 +12,8 @@ import { log } from './log';
 import type { ConnectDependencies } from './ssh/connect';
 import { ConnectionPool, type Session } from './ssh/connectionPool';
 import { resolveConnection } from './ssh/resolveConnection';
-import type { TransferEnvironment } from './transfer/executor';
+import type { Direction } from './transfer/collect';
+import { DestinationChanged, type TransferEnvironment } from './transfer/executor';
 import { call, localSide, remoteSide } from './transfer/fs';
 import { Registro } from './transfer/registro';
 
@@ -19,7 +23,10 @@ export const CONFIG_PATH = '.vscode/remote-sync.json';
 export class App {
   readonly pool: ConnectionPool;
   readonly conflicts = new ConflictsView();
-  readonly remoteFs = new RemoteFsProvider((location, path) => this.readRemote(location, path));
+  readonly remoteFs = new RemoteFsProvider({
+    stat: (location, path) => this.statRemote(location, path),
+    read: (location, path) => this.readRemote(location, path),
+  });
   private readonly registros = new Map<string, Promise<Registro>>();
 
   constructor(private readonly context: vscode.ExtensionContext) {
@@ -46,41 +53,77 @@ export class App {
     return registro;
   }
 
-  /** Ambiente de um Upload: origem local, destino no Servidor. */
-  async uploadEnvironment(folder: string, server: Server) {
+  /** Origem, destino e Registro de uma transferência, no sentido pedido. */
+  async environment(direction: Direction, folder: string, server: Server) {
     const { session, address } = await this.connect(server);
     const registro = await this.registro(folder);
     const target = (path: string) => `${address}${path}`;
+    const upload = direction === 'upload';
+    const remote = remoteSide(session.sftp);
     const environment: TransferEnvironment = {
-      source: localSide,
-      destination: remoteSide(session.sftp),
-      // Sem "mode": arquivo novo segue a umask do servidor e o existente mantém as permissões.
-      copy: (from, to) => call<void>((done) => session.sftp.fastPut(from, to, (error) => done(error ?? undefined))),
+      source: upload ? localSide : remote,
+      destination: upload ? remote : localSide,
+      listDestination: upload,
+      copy: upload
+        ? // Sem "mode": arquivo novo segue a umask do servidor e o existente mantém as permissões.
+          (from, to) => call<void>((done) => session.sftp.fastPut(from, to, (error) => done(error ?? undefined)))
+        : (from, to, stillSame) => this.download(session, from, to, stillSame),
+      // O Registro fala em local e remoto; o planejador, em origem e destino.
       records: {
         get(item) {
-          const saved = registro.get(server.name, item.localPath, target(item.destinationPath));
-          return saved && { source: saved.local, destination: saved.remote };
+          const saved = registro.get(server.name, item.localPath, target(item.remotePath));
+          if (!saved) return undefined;
+          return upload
+            ? { source: saved.local, destination: saved.remote }
+            : { source: saved.remote, destination: saved.local };
         },
         set(item, { source, destination }) {
-          registro.set(server.name, item.localPath, target(item.destinationPath), {
-            local: source,
-            remote: destination,
+          registro.set(server.name, item.localPath, target(item.remotePath), {
+            local: upload ? source : destination,
+            remote: upload ? destination : source,
           });
         },
       },
     };
-    return { environment, session, registro };
+    return { environment, session, registro, remote };
   }
 
-  private async readRemote({ folder, server: name }: RemoteLocation, path: string) {
-    const config = await readConfig(vscode.Uri.file(folder));
-    const server = config?.servers.find((s) => s.name === name);
-    if (!server) throw vscode.FileSystemError.Unavailable(`O Servidor "${name}" não está mais configurado.`);
-    const { session } = await this.connect(server);
+  /**
+   * Baixa primeiro para um temporário: uma conexão que caia não deixa o arquivo local
+   * pela metade. Escrever no próprio arquivo mantém permissões e links simbólicos.
+   */
+  private async download(session: Session, from: string, to: string, stillSame: () => Promise<boolean>) {
+    const directory = join(this.context.globalStorageUri.fsPath, 'tmp');
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    const temporary = join(directory, randomUUID());
+    try {
+      await session.guard(
+        call<void>((done) => session.sftp.fastGet(from, temporary, (error) => done(error ?? undefined))),
+      );
+      if (!(await stillSame())) throw new DestinationChanged();
+      await pipeline(createReadStream(temporary), createWriteStream(to));
+    } finally {
+      await rm(temporary, { force: true });
+    }
+  }
+
+  private async remoteSession(location: RemoteLocation) {
+    const config = await readConfig(vscode.Uri.file(location.folder));
+    const server = config?.servers.find((s) => s.name === location.server);
+    if (!server) throw vscode.FileSystemError.Unavailable(`O Servidor "${location.server}" não está mais configurado.`);
+    return (await this.connect(server)).session;
+  }
+
+  private async statRemote(location: RemoteLocation, path: string) {
+    const session = await this.remoteSession(location);
     const entry = await session.guard(remoteSide(session.sftp).stat(path));
     if (!entry) throw vscode.FileSystemError.FileNotFound(path);
-    const content = await session.guard(call<Buffer>((done) => session.sftp.readFile(path, done)));
-    return { content, mtime: entry.mtime };
+    return entry;
+  }
+
+  private async readRemote(location: RemoteLocation, path: string): Promise<Uint8Array> {
+    const session = await this.remoteSession(location);
+    return session.guard(call<Buffer>((done) => session.sftp.readFile(path, done)));
   }
 }
 

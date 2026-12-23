@@ -1,6 +1,7 @@
-// O comando de Upload e a view Conflitos contra um servidor real; só o VS Code é simulado.
+// Os comandos de transferência e a view Conflitos contra um servidor real; só o VS Code é simulado.
 import {
-  chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync,
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync,
+  writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -9,6 +10,7 @@ import { sh, startSshServer, type SshServer } from './sshServer';
 
 const ui = vi.hoisted(() => ({ messages: [] as string[], answer: undefined as string | undefined, project: '',
   cancel: false, onProgress: undefined as (() => void) | undefined, documents: [] as object[],
+  pick: undefined as string | undefined, diffs: [] as { path: string }[],
 }));
 
 vi.mock('vscode', async () => {
@@ -26,6 +28,7 @@ vi.mock('vscode', async () => {
   return {
     FileSystemError,
     FileType: { File: 1, Directory: 2 },
+    FileChangeType: { Changed: 1 },
     ProgressLocation: { Notification: 15 },
     ThemeIcon: class {},
     TreeItem: class {},
@@ -33,14 +36,23 @@ vi.mock('vscode', async () => {
       event = () => {};
       fire() {}
     },
-    Uri: { file: uri, joinPath: (u: { fsPath: string }, p: string) => uri(path.join(u.fsPath, p)) },
-    commands: { executeCommand: async () => {} },
+    Uri: {
+      file: uri,
+      from: (parts: { path: string }) => ({ ...parts }),
+      joinPath: (u: { fsPath: string }, p: string) => uri(path.join(u.fsPath, p)),
+    },
+    commands: {
+      executeCommand: async (command: string, left: { path: string }) => {
+        if (command === 'vscode.diff') ui.diffs.push(left);
+      },
+    },
     window: {
       createOutputChannel: () => ({ info() {}, warn() {}, error() {}, show() {} }),
       showErrorMessage: show,
       showWarningMessage: show,
       showInformationMessage: show,
       showInputBox: async () => undefined,
+      showQuickPick: async (items: { label: string }[]) => items.find((i) => i.label === ui.pick),
       setStatusBarMessage: (m: string) => void ui.messages.push(m),
       withProgress: (_: unknown, task: (p: object, t: object) => unknown) =>
         task({ report: () => ui.onProgress?.() }, { get isCancellationRequested() { return ui.cancel; } }),
@@ -57,7 +69,7 @@ vi.mock('vscode', async () => {
 });
 
 const { App } = await import('../../src/app');
-const { upload } = await import('../../src/commands/upload');
+const { compare, transfer } = await import('../../src/commands/transfer');
 const { overwrite, skip } = await import('../../src/commands/conflicts');
 const vscode = await import('vscode');
 
@@ -87,7 +99,14 @@ function configure(root: string) {
 async function send(...paths: string[]) {
   ui.messages = [];
   const uris = paths.map((p) => vscode.Uri.file(join(project, p)));
-  await upload(app, uris[0], uris);
+  await transfer(app, 'upload', false, uris[0], uris);
+  return ui.messages.join('\n');
+}
+
+async function receive(...paths: string[]) {
+  ui.messages = [];
+  const uris = paths.map((p) => vscode.Uri.file(join(project, p)));
+  await transfer(app, 'download', false, uris[0], uris);
   return ui.messages.join('\n');
 }
 
@@ -295,4 +314,178 @@ describe('Upload', () => {
     expect(output).toContain('A conexão caiu');
     expect(await send('lote')).not.toContain('erro');
   }, 60_000);
+});
+
+/** Cria no servidor, como o usuário do SSH, com data antiga (mais velha que a dos testes). */
+function publish(path: string, content: string, mtime = 1_600_000_000) {
+  server.run(
+    `mkdir -p "$(dirname '/var/www/site/${path}')" && printf '%s' '${content}' > '/var/www/site/${path}' ` +
+      `&& touch -d @${mtime} '/var/www/site/${path}'`,
+  );
+}
+
+const read = (path: string) => readFileSync(join(project, path), 'utf8');
+const temporaries = () => readdirSync(join(dir, 'storage', 'tmp'));
+
+describe('Download', () => {
+  beforeAll(() => {
+    app.conflicts.getChildren().forEach((c) => skip(app, c));
+    ui.answer = undefined;
+  });
+
+  it('traz arquivos novos do servidor, respeitando Exclusões, sem apagar os locais', async () => {
+    publish('down/a.txt', 'remoto-a');
+    publish('down/novo/b.txt', 'remoto-b');
+    publish('down/vazio', '');
+    publish('down/x.log', 'log');
+    publish('down/node_modules/y.js', 'y');
+    write('down/so-local.txt', 'meu');
+
+    expect(await receive('down')).toContain('3 baixado(s), 0 igual(is).');
+    expect(read('down/a.txt')).toBe('remoto-a');
+    expect(read('down/novo/b.txt')).toBe('remoto-b');
+    expect(read('down/vazio')).toBe('');
+    expect(statSync(join(project, 'down/a.txt')).mtimeMs).toBe(1_600_000_000_000);
+    expect(existsSync(join(project, 'down/x.log'))).toBe(false);
+    expect(existsSync(join(project, 'down/node_modules'))).toBe(false);
+    expect(read('down/so-local.txt')).toBe('meu');
+    expect(temporaries()).toEqual([]);
+  });
+
+  it('o Registro vale nos dois sentidos', async () => {
+    expect(await send('down')).toContain('1 enviado(s), 3 igual(is).'); // só o so-local
+    expect(await receive('down')).toContain('0 baixado(s), 4 igual(is).');
+    // Enviado e depois mudado no servidor: baixa sem perguntar.
+    publish('down/so-local.txt', 'mudou no servidor', 1_800_000_000);
+    expect(await receive('down')).toContain('1 baixado(s), 3 igual(is).');
+    expect(read('down/so-local.txt')).toBe('mudou no servidor');
+    expect(await send('down')).toContain('0 enviado(s), 4 igual(is).');
+  });
+
+  it('vale mesmo quando o servidor não aceitou preservar a data', async () => {
+    expect(await receive('alheio.txt')).toContain('já está igual');
+  });
+
+  it('mantém as permissões do arquivo local', async () => {
+    chmodSync(join(project, 'down/a.txt'), 0o755);
+    publish('down/a.txt', 'remoto-a2');
+    await receive('down/a.txt');
+    expect(read('down/a.txt')).toBe('remoto-a2');
+    expect(statSync(join(project, 'down/a.txt')).mode & 0o777).toBe(0o755);
+  });
+
+  it('não sobrescreve mudança local, e Sobrescrever altera o local, não o servidor', async () => {
+    write('down/a.txt', 'minha mudança', 1_500_000_000); // mais antiga: o Registro é que acusa
+    expect(await receive('down')).toContain('1 Conflito(s)');
+    expect(read('down/a.txt')).toBe('minha mudança');
+    const [conflict] = conflicts();
+    expect(conflict.direction).toBe('download');
+    await overwrite(app, conflict);
+    expect(read('down/a.txt')).toBe('remoto-a2');
+    expect(cat('site/down/a.txt')).toBe('remoto-a2');
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('trata o que não foi salvo no editor como mudança local', async () => {
+    publish('down/a.txt', 'remoto-a3');
+    const document = {
+      isDirty: true,
+      uri: vscode.Uri.file(join(project, 'down/a.txt')),
+      save: async () => {
+        writeFileSync(join(project, 'down/a.txt'), 'digitado sem salvar');
+        document.isDirty = false;
+        return true;
+      },
+    };
+    ui.documents.push(document);
+    const output = await receive('down/a.txt');
+    ui.documents.length = 0;
+    expect(output).toContain('mudou no projeto');
+    expect(read('down/a.txt')).toBe('digitado sem salvar');
+  });
+
+  it('não sobrescreve um arquivo editado enquanto era baixado', async () => {
+    publish('durante/0-grande.bin', 'ignorado');
+    server.run('head -c 30000000 /dev/zero > /var/www/site/durante/0-grande.bin');
+    publish('durante/1.txt', 'um');
+    write('durante/0-grande.bin', 'antigo', 1_500_000_000);
+    ui.onProgress = () => {
+      ui.onProgress = undefined;
+      writeFileSync(join(project, 'durante/0-grande.bin'), 'editado no meio');
+    };
+    expect(await receive('durante')).toContain('1 Conflito(s)');
+    ui.onProgress = undefined;
+    expect(read('durante/0-grande.bin')).toBe('editado no meio');
+    expect(temporaries()).toEqual([]);
+  });
+
+  it('não corrompe o arquivo local quando a conexão cai', async () => {
+    publish('queda/1.txt', 'um');
+    server.run('head -c 40000000 /dev/zero > /var/www/site/queda/0-grande.bin');
+    write('queda/0-grande.bin', 'original', 1_500_000_000);
+    ui.onProgress = () => {
+      ui.onProgress = undefined;
+      server.run("pkill -f '^sshd[^ ]*: deploy'", 'root');
+    };
+    const output = await receive('queda');
+    ui.onProgress = undefined;
+    expect(output).toContain('A conexão caiu');
+    expect(read('queda/0-grande.bin')).toBe('original');
+    expect(temporaries()).toEqual([]);
+  }, 60_000);
+
+  it('com só uma pasta mapeada, baixa a partir da raiz do projeto', async () => {
+    publish('so-public/sub/novo.txt', 'n');
+    write('.vscode/remote-sync.json', JSON.stringify({
+      servers: [{
+        name: 'HML', host: '127.0.0.1', port: server.port, username: 'deploy', privateKey: key,
+        root: '/var/www', mappings: [{ local: 'public', remote: 'site/so-public' }],
+      }],
+    }));
+    try {
+      expect(await receive('')).toContain('1 baixado(s)');
+      expect(read('public/sub/novo.txt')).toBe('n');
+    } finally {
+      configure('/var/www');
+    }
+  });
+
+  it('termina em laço remoto e segue depois de uma pasta ilegível', async () => {
+    publish('estranho/ok.txt', 'ok');
+    server.run('ln -s . /var/www/site/estranho/laco && mkdir -m 000 /var/www/site/estranho/fechada');
+    expect(await receive('estranho')).toContain('1 baixado(s), 0 igual(is), 1 erro(s)');
+  });
+
+  it('avisa quando o item não existe no servidor ou é de outro tipo', async () => {
+    write('so-aqui.txt', 'x');
+    expect(await receive('so-aqui.txt')).toContain('Não existe em HML');
+    publish('tipo/dentro.txt', 'x');
+    write('tipo', 'sou arquivo');
+    expect(await receive('tipo')).toContain('pasta de um lado e um arquivo do outro');
+    expect(read('tipo')).toBe('sou arquivo');
+  });
+
+  it('Download de… usa o Servidor escolhido e não faz nada se a lista for fechada', async () => {
+    publish('escolha.txt', 'e');
+    write('escolha.txt', 'antigo', 1_000_000_000);
+    const uri = vscode.Uri.file(join(project, 'escolha.txt'));
+    ui.pick = undefined;
+    await transfer(app, 'download', true, uri);
+    expect(read('escolha.txt')).toBe('antigo');
+    ui.pick = 'HML';
+    await transfer(app, 'download', true, uri);
+    expect(read('escolha.txt')).toBe('e');
+  });
+
+  it('Comparar abre o diff com o arquivo remoto, ou avisa que ele não existe', async () => {
+    ui.diffs = [];
+    ui.messages = [];
+    await compare(app, vscode.Uri.file(join(project, 'a.txt')));
+    expect(ui.messages).toEqual([]);
+    expect(ui.diffs.map((d) => d.path)).toEqual(['/var/www/site/a.txt']);
+    ui.messages = [];
+    write('sem-par.txt', 'x');
+    await compare(app, vscode.Uri.file(join(project, 'sem-par.txt')));
+    expect(ui.messages.join()).toContain('não existe em HML');
+  });
 });

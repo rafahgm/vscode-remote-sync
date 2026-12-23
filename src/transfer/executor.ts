@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import type { Entry, Side } from './fs';
+import type { Child, Entry, Side } from './fs';
 import { classify, sameState, type FileState, type TransferRecord } from './planner';
 
 export interface TransferItem {
@@ -7,17 +7,27 @@ export interface TransferItem {
   localPath: string;
   sourcePath: string;
   destinationPath: string;
+  /** O lado do Servidor: a origem no Download, o destino no Upload. */
+  remotePath: string;
 }
 
 export interface TransferEnvironment {
   source: Side;
   destination: Side;
-  copy(sourcePath: string, destinationPath: string): Promise<void>;
+  /**
+   * `stillSame` diz se o destino continua como foi classificado. Quem copia em duas
+   * fases deve consultá-lo logo antes de escrever e lançar DestinationChanged.
+   */
+  copy(sourcePath: string, destinationPath: string, stillSame: () => Promise<boolean>): Promise<void>;
+  /** Permite listar pastas de destino uma vez só; não use quando o destino é local. */
+  listDestination?: boolean;
   records: {
     get(item: TransferItem): TransferRecord | undefined;
     set(item: TransferItem, record: TransferRecord): void;
   };
 }
+
+export class DestinationChanged extends Error {}
 
 export interface Conflict {
   item: TransferItem;
@@ -61,7 +71,18 @@ export async function transferFile(
   }
 
   if (!to) await destination.makeDirectories(posix.dirname(item.destinationPath));
-  await environment.copy(item.sourcePath, item.destinationPath);
+  const stillSame = async () => {
+    const now = await destination.stat(item.destinationPath);
+    return destinationState ? now?.kind === 'file' && sameState(now, destinationState) : !now;
+  };
+  try {
+    await environment.copy(item.sourcePath, item.destinationPath, stillSame);
+  } catch (error) {
+    if (!(error instanceof DestinationChanged)) throw error;
+    const now = await destination.stat(item.destinationPath);
+    if (now?.kind !== 'file') throw new Error(`O destino ${item.destinationPath} mudou durante a transferência.`);
+    return { status: 'conflict', item, source: sourceState, destination: state(now) };
+  }
   let timePreserved = true;
   try {
     await destination.setTime(item.destinationPath, sourceState.mtime);
@@ -103,20 +124,24 @@ export async function transferAll(
   };
 
   // Uma listagem por pasta de destino, em vez de um stat por arquivo.
-  const listings = new Map<string, Promise<Map<string, Entry | undefined> | undefined>>();
+  const listings = new Map<string, Promise<Map<string, Child> | undefined>>();
   async function lookup(path: string): Promise<Entry | undefined> {
+    if (!environment.listDestination) return environment.destination.stat(path);
     const directory = posix.dirname(path);
     let listing = listings.get(directory);
     if (!listing) {
       listing = environment.destination.list(directory).then(
-        (children) => new Map(children?.map((c) => [c.name, c.entry])),
+        (children) => new Map(children?.map((c) => [c.name, c])),
         // Pasta sem permissão de leitura: consulta um arquivo de cada vez.
         () => undefined,
       );
       listings.set(directory, listing);
     }
     const names = await listing;
-    return names ? names.get(posix.basename(path)) : environment.destination.stat(path);
+    const child = names?.get(posix.basename(path));
+    // Sem listagem, ou com erro no item, consulta direto: um erro não pode parecer "não existe".
+    if (!names || child?.error) return environment.destination.stat(path);
+    return child?.entry;
   }
 
   let next = 0;

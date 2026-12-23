@@ -1,10 +1,21 @@
 import * as vscode from 'vscode';
+import type { Direction } from '../transfer/collect';
 import type { Conflict } from '../transfer/executor';
 
 export interface PendingConflict extends Conflict {
   /** Pasta do projeto. */
   folder: string;
   server: string;
+  direction: Direction;
+}
+
+/** Datas dos dois lados; no Download a origem é o Servidor. */
+export function conflictDates(conflict: PendingConflict): string {
+  const upload = conflict.direction === 'upload';
+  const date = ({ mtime }: { mtime: number }) => new Date(mtime * 1000).toLocaleString('pt-BR');
+  const remote = upload ? conflict.destination : conflict.source;
+  const local = upload ? conflict.source : conflict.destination;
+  return `No servidor: ${date(remote)}\nLocal: ${date(local)}`;
 }
 
 const key = (c: Pick<PendingConflict, 'folder' | 'server'> & { item: { localPath: string } }) =>
@@ -30,13 +41,13 @@ export class ConflictsView implements vscode.TreeDataProvider<PendingConflict> {
   }
 
   getTreeItem(conflict: PendingConflict): vscode.TreeItem {
-    const date = (mtime: number) => new Date(mtime * 1000).toLocaleString('pt-BR');
     const item = new vscode.TreeItem(conflict.item.localPath);
     item.id = key(conflict);
-    item.description = conflict.server;
-    item.tooltip = `No servidor: ${date(conflict.destination.mtime)}\nLocal: ${date(conflict.source.mtime)}`;
+    const download = conflict.direction === 'download';
+    item.description = `${conflict.server} · ${download ? 'Download' : 'Upload'}`;
+    item.tooltip = conflictDates(conflict);
     item.iconPath = new vscode.ThemeIcon('warning');
-    item.contextValue = 'remoteSync.conflict';
+    item.contextValue = `remoteSync.conflict.${conflict.direction}`;
     item.command = { command: 'remoteSync.conflict.diff', title: 'Ver diff', arguments: [conflict] };
     return item;
   }

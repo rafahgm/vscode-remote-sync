@@ -114,12 +114,18 @@ export function remoteSide(sftp: SFTPWrapper): Side {
         if ((error as { code?: unknown }).code === NO_SUCH_FILE) return undefined;
         throw error;
       }
+      // Um nome com "/" vindo do servidor poderia escrever fora do projeto.
       const children = items.filter((i) => i.filename !== '.' && i.filename !== '..');
       return Promise.all(
-        children.map(async ({ filename, attrs }) => {
+        children.map(async ({ filename, attrs }): Promise<Child> => {
+          if (/[/\0]/.test(filename)) return { name: filename, error: 'Nome de arquivo inválido vindo do servidor.' };
           // O readdir descreve o próprio link; o alvo exige um stat.
-          const isLink = (attrs.mode & 0o170000) === 0o120000;
-          return { name: filename, entry: isLink ? await statRemote(posix.join(path, filename)) : entry(attrs) };
+          if ((attrs.mode & 0o170000) !== 0o120000) return { name: filename, entry: entry(attrs) };
+          try {
+            return { name: filename, entry: await statRemote(posix.join(path, filename)) };
+          } catch (error) {
+            return { name: filename, error: (error as Error).message };
+          }
         }),
       );
     },
