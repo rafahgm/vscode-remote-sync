@@ -1,6 +1,7 @@
 import { posix, relative, sep } from 'node:path';
 import * as vscode from 'vscode';
-import { CONFIG_PATH, readConfig, reportError, saveDirty, type App } from '../app';
+import { reportError, saveDirty, type App } from '../app';
+import { CONFIG_PATH, readConfig } from '../config/readConfig';
 import { defaultServer } from '../config/parseConfig';
 import type { Config, Server } from '../config/types';
 import { log } from '../log';
@@ -36,11 +37,14 @@ function words(direction: Direction, server: string) {
       };
 }
 
+/** true pergunta o Servidor; um nome usa aquele; false usa o padrão. */
+type ServerChoice = boolean | { name: string };
+
 /** `selected` vem preenchido quando há vários itens marcados no Explorer. */
 export async function transfer(
   app: App,
   direction: Direction,
-  choose: boolean,
+  choose: ServerChoice,
   clicked?: vscode.Uri,
   selected?: vscode.Uri[],
 ): Promise<void> {
@@ -75,7 +79,7 @@ export async function compare(app: App, clicked?: vscode.Uri): Promise<void> {
   }
 }
 
-async function prepare(uris: vscode.Uri[], choose: boolean) {
+async function prepare(uris: vscode.Uri[], choose: ServerChoice) {
   if (!uris.length || uris.some((u) => u.scheme !== 'file')) {
     throw new Error(t('Open or select a local file or folder.'));
   }
@@ -84,14 +88,19 @@ async function prepare(uris: vscode.Uri[], choose: boolean) {
   if (!folder || uris.some(other)) throw new Error(t('Select items from a single open project.'));
   const config = await loadOrCreateConfig(folder);
   if (!config) return undefined;
-  const server = choose ? await pickServer(config) : defaultServer(config);
+  const server =
+    typeof choose === 'object'
+      ? config.servers.find((s) => s.name === choose.name)
+      : choose
+        ? await pickServer(config)
+        : defaultServer(config);
   if (!server) return undefined;
   const project = folder.uri.fsPath;
   const paths = uris.map((u) => relative(project, u.fsPath).split(sep).join(posix.sep));
   return { folder, project, paths, server, exclude: [...config.exclude, ...server.exclude] };
 }
 
-async function run(app: App, direction: Direction, choose: boolean, uris: vscode.Uri[]): Promise<void> {
+async function run(app: App, direction: Direction, choose: ServerChoice, uris: vscode.Uri[]): Promise<void> {
   const context = await prepare(uris, choose);
   if (!context) return;
   const { folder, project, paths, server, exclude } = context;

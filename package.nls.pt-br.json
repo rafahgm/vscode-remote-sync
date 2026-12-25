@@ -9,5 +9,10 @@
   "command.conflict.overwriteLocal": "Sobrescrever local",
   "command.conflict.diff": "Ver diff",
   "command.conflict.skip": "Pular",
-  "view.conflicts": "Conflitos (SFTP File Sync)"
+  "view.conflicts": "Conflitos (SFTP File Sync)",
+  "command.browser.refresh": "Atualizar",
+  "command.browser.download": "Download",
+  "command.browser.rename": "Renomear…",
+  "command.browser.delete": "Apagar",
+  "view.browser": "Navegador remoto (SFTP File Sync)"
 }

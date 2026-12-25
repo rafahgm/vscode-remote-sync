@@ -5,8 +5,10 @@ import { join, posix, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import * as vscode from 'vscode';
 import { RemoteFsProvider, type RemoteLocation } from './browser/remoteFsProvider';
-import { ConfigError, parseConfig } from './config/parseConfig';
-import type { Config, Server } from './config/types';
+import { RemoteTree } from './browser/remoteTree';
+import { ConfigError } from './config/parseConfig';
+import { CONFIG_PATH, readConfig } from './config/readConfig';
+import type { Server } from './config/types';
 import { ConflictsView } from './conflicts/conflictsView';
 import { log } from './log';
 import type { ConnectDependencies } from './ssh/connect';
@@ -18,16 +20,12 @@ import { call, localSide, remoteSide } from './transfer/fs';
 import { Registro } from './transfer/registro';
 import { t } from './l10n';
 
-export const CONFIG_PATH = '.vscode/sftp-file-sync.json';
-
 /** O que os comandos compartilham. */
 export class App {
   readonly pool: ConnectionPool;
   readonly conflicts = new ConflictsView();
-  readonly remoteFs = new RemoteFsProvider({
-    stat: (location, path) => this.statRemote(location, path),
-    read: (location, path) => this.readRemote(location, path),
-  });
+  readonly remoteFs = new RemoteFsProvider((location) => this.remoteSession(location));
+  readonly browser = new RemoteTree(this.remoteFs);
   private readonly registros = new Map<string, Promise<Registro>>();
 
   constructor(private readonly context: vscode.ExtensionContext) {
@@ -114,30 +112,6 @@ export class App {
     if (!server) throw vscode.FileSystemError.Unavailable(t('Server "{0}" is no longer configured.', location.server));
     return (await this.connect(server)).session;
   }
-
-  private async statRemote(location: RemoteLocation, path: string) {
-    const session = await this.remoteSession(location);
-    const entry = await session.guard(remoteSide(session.sftp).stat(path));
-    if (!entry) throw vscode.FileSystemError.FileNotFound(path);
-    return entry;
-  }
-
-  private async readRemote(location: RemoteLocation, path: string): Promise<Uint8Array> {
-    const session = await this.remoteSession(location);
-    return session.guard(call<Buffer>((done) => session.sftp.readFile(path, done)));
-  }
-}
-
-/** Lida a cada uso, então mudanças no arquivo valem imediatamente. undefined se não existir. */
-export async function readConfig(folder: vscode.Uri): Promise<Config | undefined> {
-  let bytes: Uint8Array;
-  try {
-    bytes = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(folder, CONFIG_PATH));
-  } catch (error) {
-    if (!(error instanceof vscode.FileSystemError) || error.code !== 'FileNotFound') throw error;
-    return undefined;
-  }
-  return parseConfig(new TextDecoder().decode(bytes));
 }
 
 /** Salva os documentos alterados que estão no escopo, para não enviar a versão antiga. */

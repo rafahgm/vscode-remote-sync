@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Server } from '../../src/config/types';
 import { exclusionFilter } from '../../src/paths/exclusions';
-import { toRemotePath } from '../../src/paths/mapping';
+import { toLocalPaths, toRemotePath } from '../../src/paths/mapping';
 
 const server = {
   root: '/var/www',
@@ -33,5 +33,25 @@ describe('exclusionFilter', () => {
     expect(isExcluded('storage/cache/a/b', ['storage/cache/**'])).toBe(true);
     expect(isExcluded('app/storage/cache/a', ['storage/cache/**'])).toBe(false);
     expect(isExcluded('uploads/a.png', ['uploads/'])).toBe(true);
+  });
+});
+
+describe('toLocalPaths', () => {
+  const base: Server = {
+    name: 'a', isDefault: true, root: '/var/www', connection: { kind: 'alias', alias: 'a' }, exclude: [],
+    mappings: [{ local: 'public', remote: 'html' }, { local: 'app', remote: '' }],
+  };
+
+  it('devolve o caminho local de cada Mapeamento que alcança o caminho', () => {
+    expect(toLocalPaths(base, '/var/www/x.php')).toEqual(['app/x.php']);
+    expect(toLocalPaths(base, '/var/www/html/a.css')).toEqual(['public/a.css', 'app/html/a.css']);
+    expect(toLocalPaths(base, '/var/www')).toEqual(['app']);
+    expect(toLocalPaths(base, '/etc/passwd')).toEqual([]);
+  });
+
+  it('a raiz do projeto é o caminho vazio', () => {
+    const whole = { ...base, mappings: [{ local: '', remote: 'site' }] };
+    expect(toLocalPaths(whole, '/var/www/site')).toEqual(['']);
+    expect(toLocalPaths(whole, '/var/www')).toEqual([]);
   });
 });

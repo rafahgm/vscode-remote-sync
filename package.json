@@ -47,7 +47,10 @@
     "virtualWorkspaces": false
   },
   "main": "./dist/extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "onFileSystem:sftp-file-sync",
+    "workspaceContains:.vscode/sftp-file-sync.json"
+  ],
   "contributes": {
     "commands": [
       {
@@ -98,6 +101,28 @@
         "title": "%command.conflict.skip%",
         "category": "SFTP File Sync",
         "icon": "$(close)"
+      },
+      {
+        "command": "sftpFileSync.browser.refresh",
+        "title": "%command.browser.refresh%",
+        "category": "SFTP File Sync",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "sftpFileSync.browser.download",
+        "title": "%command.browser.download%",
+        "category": "SFTP File Sync",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "sftpFileSync.browser.rename",
+        "title": "%command.browser.rename%",
+        "category": "SFTP File Sync"
+      },
+      {
+        "command": "sftpFileSync.browser.delete",
+        "title": "%command.browser.delete%",
+        "category": "SFTP File Sync"
       }
     ],
     "menus": {
@@ -171,6 +196,18 @@
         {
           "command": "sftpFileSync.conflict.skip",
           "when": "false"
+        },
+        {
+          "command": "sftpFileSync.browser.download",
+          "when": "false"
+        },
+        {
+          "command": "sftpFileSync.browser.rename",
+          "when": "false"
+        },
+        {
+          "command": "sftpFileSync.browser.delete",
+          "when": "false"
         }
       ],
       "view/item/context": [
@@ -193,6 +230,33 @@
           "command": "sftpFileSync.conflict.skip",
           "when": "view == sftpFileSync.conflicts && viewItem =~ /^sftpFileSync.conflict./",
           "group": "inline@3"
+        },
+        {
+          "command": "sftpFileSync.browser.download",
+          "when": "view == sftpFileSync.browser && viewItem =~ /^sftpFileSync.(file|directory)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "sftpFileSync.browser.download",
+          "when": "view == sftpFileSync.browser && viewItem =~ /^sftpFileSync.(file|directory)$/",
+          "group": "1_transfer@1"
+        },
+        {
+          "command": "sftpFileSync.browser.rename",
+          "when": "view == sftpFileSync.browser && viewItem =~ /^sftpFileSync.(file|directory)$/",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "sftpFileSync.browser.delete",
+          "when": "view == sftpFileSync.browser && viewItem =~ /^sftpFileSync.(file|directory)$/",
+          "group": "2_edit@2"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "sftpFileSync.browser.refresh",
+          "when": "view == sftpFileSync.browser",
+          "group": "navigation"
         }
       ]
     },
@@ -213,12 +277,27 @@
     "views": {
       "explorer": [
         {
+          "id": "sftpFileSync.browser",
+          "name": "%view.browser%",
+          "when": "sftpFileSync.hasConfig",
+          "visibility": "collapsed"
+        },
+        {
           "id": "sftpFileSync.conflicts",
           "name": "%view.conflicts%",
           "when": "sftpFileSync.hasConflicts"
         }
       ]
-    }
+    },
+    "resourceLabelFormatters": [
+      {
+        "scheme": "sftp-file-sync",
+        "formatting": {
+          "label": "${path}",
+          "separator": "/"
+        }
+      }
+    ]
   },
   "scripts": {
     "build": "node esbuild.mjs",

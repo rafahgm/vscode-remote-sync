@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import * as vscode from 'vscode';
-import { readConfig, reportError, saveDirty, type App } from '../app';
+import { reportError, saveDirty, type App } from '../app';
+import { readConfig } from '../config/readConfig';
 import { remoteUri } from '../browser/remoteFsProvider';
 import { conflictDates, type PendingConflict } from '../conflicts/conflictsView';
 import { log } from '../log';

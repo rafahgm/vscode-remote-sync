@@ -20,3 +20,17 @@ export function toRemotePath(server: Server, localPath: string): string | undefi
 export function coversMapping(server: Server, localDirectory: string): boolean {
   return server.mappings.some(({ local }) => localDirectory === '' || local.startsWith(`${localDirectory}/`));
 }
+
+/**
+ * Os caminhos locais (relativos à raiz do projeto) que correspondem a um caminho do
+ * Servidor. Há mais de um quando dois Mapeamentos alcançam a mesma pasta remota.
+ */
+export function toLocalPaths(server: Server, remotePath: string): string[] {
+  const candidates = server.mappings.flatMap(({ local, remote }) => {
+    const rest = posix.relative(posix.join(server.root, remote), remotePath);
+    if (rest === '..' || rest.startsWith('../')) return [];
+    const path = posix.join(local, rest);
+    return [path === '.' ? '' : path];
+  });
+  return [...new Set(candidates)].filter((path) => toRemotePath(server, path) === remotePath);
+}

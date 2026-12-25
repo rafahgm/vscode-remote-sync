@@ -11,6 +11,8 @@ import { sh, startSshServer, type SshServer } from './sshServer';
 const ui = vi.hoisted(() => ({ messages: [] as string[], answer: undefined as string | undefined, project: '',
   cancel: false, onProgress: undefined as (() => void) | undefined, documents: [] as object[],
   pick: undefined as string | undefined, diffs: [] as { path: string }[],
+  input: undefined as string | undefined,
+  rename: undefined as ((from: unknown, to: unknown, options: unknown) => Promise<void>) | undefined,
 }));
 
 vi.mock('vscode', async () => {
@@ -18,7 +20,13 @@ vi.mock('vscode', async () => {
   const path = await import('node:path');
   const uri = (fsPath: string, scheme = 'file') => ({ scheme, fsPath, path: fsPath, toString: () => fsPath });
   class FileSystemError extends Error {
-    code = 'FileNotFound';
+    constructor(public code = 'FileNotFound', message = code) {
+      super(message);
+    }
+    static FileNotFound = (message: string) => new FileSystemError('FileNotFound', message);
+    static FileExists = (message: string) => new FileSystemError('FileExists', message);
+    static NoPermissions = (message: string) => new FileSystemError('NoPermissions', message);
+    static Unavailable = (message: string) => new FileSystemError('Unavailable', message);
   }
   const folder = () => ({ uri: uri(ui.project), name: 'projeto' });
   const show = async (message: string) => {
@@ -28,11 +36,20 @@ vi.mock('vscode', async () => {
   return {
     FileSystemError,
     env: { language: 'en' },
-    FileType: { File: 1, Directory: 2 },
-    FileChangeType: { Changed: 1 },
+    FileType: { Unknown: 0, File: 1, Directory: 2, SymbolicLink: 64 },
+    FileChangeType: { Changed: 1, Created: 2, Deleted: 3 },
+    TreeItemCollapsibleState: { None: 0, Collapsed: 1 },
+    WorkspaceEdit: class {
+      renames: unknown[][] = [];
+      renameFile(...args: unknown[]) {
+        this.renames.push(args);
+      }
+    },
     ProgressLocation: { Notification: 15 },
     ThemeIcon: class {},
-    TreeItem: class {},
+    TreeItem: class {
+      constructor(public label: string, public collapsibleState?: number) {}
+    },
     EventEmitter: class {
       event = () => {};
       fire() {}
@@ -52,7 +69,7 @@ vi.mock('vscode', async () => {
       showErrorMessage: show,
       showWarningMessage: show,
       showInformationMessage: show,
-      showInputBox: async () => undefined,
+      showInputBox: async () => ui.input,
       showQuickPick: async (items: { label: string }[]) => items.find((i) => i.label === ui.pick),
       setStatusBarMessage: (m: string) => void ui.messages.push(m),
       withProgress: (_: unknown, task: (p: object, t: object) => unknown) =>
@@ -60,6 +77,13 @@ vi.mock('vscode', async () => {
     },
     workspace: {
       textDocuments: ui.documents,
+      get workspaceFolders() {
+        return [folder()];
+      },
+      applyEdit: async (edit: { renames: unknown[][] }) => {
+        for (const [from, to, options] of edit.renames) await ui.rename!(from, to, options);
+        return true;
+      },
       getWorkspaceFolder: folder,
       fs: {
         readFile: async (u: { fsPath: string }) => fs.readFile(u.fsPath),
@@ -72,6 +96,8 @@ vi.mock('vscode', async () => {
 const { App } = await import('../../src/app');
 const { compare, transfer } = await import('../../src/commands/transfer');
 const { overwrite, skip } = await import('../../src/commands/conflicts');
+const { deleteEntry, downloadEntry, renameEntry } = await import('../../src/commands/browser');
+const { remotePath, remoteUri } = await import('../../src/browser/remoteFsProvider');
 const vscode = await import('vscode');
 
 const dir = mkdtempSync(join(tmpdir(), 'remote-sync-cmd-'));
@@ -483,10 +509,161 @@ describe('Download', () => {
     ui.messages = [];
     await compare(app, vscode.Uri.file(join(project, 'a.txt')));
     expect(ui.messages).toEqual([]);
-    expect(ui.diffs.map((d) => d.path)).toEqual(['/var/www/site/a.txt']);
+    expect(ui.diffs.map((d) => d.path)).toEqual(['/HML/var/www/site/a.txt']);
     ui.messages = [];
     write('sem-par.txt', 'x');
     await compare(app, vscode.Uri.file(join(project, 'sem-par.txt')));
     expect(ui.messages.join()).toContain('does not exist on HML');
+  });
+});
+
+describe('Navegador remoto', () => {
+  const at = (path: string) => remoteUri({ folder: project, server: 'HML' }, `/var/www/site/${path}`);
+  const entry = (path: string, kind: 'file' | 'directory' = 'file', link = false) => ({
+    type: 'entry' as const, folder: project, server: 'HML', path: `/var/www/site/${path}`, kind, link,
+  });
+  const exists = (path: string) => server.run(`[ -e '/var/www/site/${path}' ] && echo sim || echo nao`);
+  const text = (value: string) => new TextEncoder().encode(value);
+  const save = (path: string, value: string) =>
+    app.remoteFs.writeFile(at(path), text(value), { create: true, overwrite: true });
+
+  beforeAll(() => {
+    configure('/var/www');
+    app.conflicts.getChildren().forEach((c) => skip(app, c));
+    ui.answer = undefined;
+    ui.rename = (from, to, options) => app.remoteFs.rename(from as never, to as never, options as never);
+    publish('nav/a.txt', 'a');
+    publish('nav/alvo/precioso.txt', 'fica');
+    server.run('cd /var/www/site/nav && ln -s alvo atalho && ln -s a.txt ligado && ln -s nada quebrado');
+    server.run('mkdir -p /var/www/site/nav/apagar/sub && touch /var/www/site/nav/apagar/sub/x && ln -s ../../alvo /var/www/site/nav/apagar/sub/para-o-alvo');
+  });
+
+  it('mostra os Servidores como raízes e o conteúdo, pastas primeiro', async () => {
+    const [root] = await app.browser.getChildren();
+    expect(root).toMatchObject({ type: 'server', server: 'HML', root: '/var/www' });
+    const names = (await app.browser.getChildren(entry('nav', 'directory'))).map((n) =>
+      n.type === 'entry' ? `${n.path.split('/').pop()}:${n.kind}${n.link ? '@' : ''}` : n.type,
+    );
+    expect(names).toEqual([
+      'alvo:directory', 'apagar:directory', 'atalho:directory@', 'a.txt:file', 'ligado:file@', 'quebrado:other@',
+    ]);
+  });
+
+  it('põe o Servidor no caminho da URI, sem mudar o caminho remoto', () => {
+    expect(at('a.txt').path).toBe('/HML/var/www/site/a.txt');
+    expect(remotePath(at('a.txt'))).toBe('/var/www/site/a.txt');
+    const odd = remoteUri({ folder: project, server: 'a/b' }, '/');
+    expect(odd.path.split('/').filter(Boolean)).toEqual(['a\u2215b']);
+    expect(remotePath(odd)).toBe('/');
+  });
+
+  it('acima do Servidor, lista só ele', async () => {
+    const above = { ...at('a.txt'), path: '/' };
+    expect(await app.remoteFs.readDirectory(above as never)).toEqual([['HML', 2]]);
+  });
+
+  it('mostra a falha como um item, sem lançar', async () => {
+    const [child] = await app.browser.getChildren(entry('nav/nao-existe', 'directory'));
+    expect(child.type).toBe('message');
+  });
+
+  it('diz o motivo quando não há permissão', async () => {
+    server.run('mkdir -m 000 /var/www/site/trancada');
+    const [child] = await app.browser.getChildren(entry('trancada', 'directory'));
+    expect(child).toEqual({ type: 'message', text: 'Permission denied: /var/www/site/trancada' });
+  });
+
+  it('grava os bytes exatos, inclusive um arquivo vazio', async () => {
+    await save('nav/a.txt', 'olá\nmundo\n');
+    expect(server.run('cat /var/www/site/nav/a.txt')).toBe('olá\nmundo');
+    expect(new TextDecoder().decode(await app.remoteFs.readFile(at('nav/a.txt')))).toBe('olá\nmundo\n');
+    await save('nav/a.txt', '');
+    expect(server.run('stat -c %s /var/www/site/nav/a.txt')).toBe('0');
+  });
+
+  it('mantém as permissões, segue a umask em arquivo novo e grava através de link', async () => {
+    server.run('chmod 755 /var/www/site/nav/a.txt');
+    await save('nav/ligado', 'pelo link');
+    expect(server.run('stat -c %a /var/www/site/nav/a.txt')).toBe('755');
+    expect(server.run('cat /var/www/site/nav/a.txt')).toBe('pelo link');
+    expect(server.run('[ -L /var/www/site/nav/ligado ] && echo link')).toBe('link');
+    await save('nav/novo.txt', 'n');
+    expect(server.run('stat -c %a /var/www/site/nav/novo.txt')).toBe('644');
+  });
+
+  it('respeita create e overwrite', async () => {
+    const write = (path: string, create: boolean, overwrite: boolean) =>
+      app.remoteFs.writeFile(at(path), text('x'), { create, overwrite });
+    await expect(write('nav/novo.txt', true, false)).rejects.toMatchObject({ code: 'FileExists' });
+    await expect(write('nav/sem.txt', false, true)).rejects.toMatchObject({ code: 'FileNotFound' });
+  });
+
+  it('renomeia, mas nunca por cima de algo', async () => {
+    ui.input = 'a.txt';
+    ui.messages = [];
+    await renameEntry(app, entry('nav/novo.txt'));
+    expect(ui.messages.join()).toContain('already exists');
+    expect(exists('nav/novo.txt')).toBe('sim');
+    ui.input = '../fora';
+    ui.messages = [];
+    await renameEntry(app, entry('nav/novo.txt'));
+    expect(ui.messages.join()).toContain('Invalid name');
+    ui.input = 'renomeado.txt';
+    await renameEntry(app, entry('nav/novo.txt'));
+    expect(exists('nav/renomeado.txt')).toBe('sim');
+    expect(exists('nav/novo.txt')).toBe('nao');
+    ui.input = undefined;
+  });
+
+  it('só apaga depois de confirmar, e recusa com edição não salva', async () => {
+    ui.answer = undefined;
+    ui.messages = [];
+    await deleteEntry(app, entry('nav/renomeado.txt'));
+    expect(ui.messages.join()).toContain('from HML?');
+    expect(exists('nav/renomeado.txt')).toBe('sim');
+
+    ui.answer = 'Delete';
+    ui.documents.push({ isDirty: true, uri: at('nav/apagar/sub/x') });
+    ui.messages = [];
+    await deleteEntry(app, entry('nav/apagar', 'directory'));
+    ui.documents.length = 0;
+    expect(ui.messages.join()).toContain('Save or close "x" first');
+    expect(exists('nav/apagar/sub/x')).toBe('sim');
+  });
+
+  it('apagar um link, ou uma pasta que contém um, não apaga o que ele aponta', async () => {
+    ui.answer = 'Delete';
+    await deleteEntry(app, entry('nav/atalho', 'directory', true));
+    expect(exists('nav/atalho')).toBe('nao');
+    await deleteEntry(app, entry('nav/apagar', 'directory'));
+    expect(exists('nav/apagar')).toBe('nao');
+    expect(server.run('cat /var/www/site/nav/alvo/precioso.txt')).toBe('fica');
+    await deleteEntry(app, entry('nav/quebrado', 'file', true));
+    expect(server.run('[ -L /var/www/site/nav/quebrado ] && echo sim || echo nao')).toBe('nao');
+    ui.answer = undefined;
+  });
+
+  it('a edição remota vira Conflito no Upload seguinte', async () => {
+    write('nav/editado.txt', 'v1');
+    await send('nav/editado.txt');
+    await save('nav/editado.txt', 'editado no servidor');
+    write('nav/editado.txt', 'v2 local', 2_000_000_000);
+    await send('nav/editado.txt', 'a.txt');
+    expect(conflicts().map((c) => c.item.localPath)).toContain('nav/editado.txt');
+    expect(server.run('cat /var/www/site/nav/editado.txt')).toBe('editado no servidor');
+    conflicts().forEach((c) => skip(app, c));
+  });
+
+  it('Download pelo Navegador traz para o caminho mapeado', async () => {
+    publish('nav/baixar/um.txt', 'um');
+    await downloadEntry(app, entry('nav/baixar', 'directory'));
+    expect(read('nav/baixar/um.txt')).toBe('um');
+  });
+
+  it('salva depois que a conexão cai', async () => {
+    server.run("pkill -f '^sshd[^ ]*: deploy'", 'root');
+    await new Promise((r) => setTimeout(r, 500));
+    await save('nav/depois.txt', 'ok');
+    expect(server.run('cat /var/www/site/nav/depois.txt')).toBe('ok');
   });
 });

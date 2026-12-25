@@ -1,4 +1,7 @@
 {
+  "Not found: {0}": "Não encontrado: {0}",
+  "Already exists: {0}": "Já existe: {0}",
+  "Permission denied: {0}": "Sem permissão: {0}",
   "The transfer record was unreadable and was moved to {0}.": "O Registro de transferência estava ilegível e foi movido para {0}.",
   "Server \"{0}\" is no longer configured.": "O Servidor \"{0}\" não está mais configurado.",
   "Could not save \"{0}\".": "Não foi possível salvar \"{0}\".",
@@ -26,7 +29,6 @@
   "{0} is required.": "{0} é obrigatório.",
   "{0} must be a list of patterns.": "{0} deve ser uma lista de padrões.",
   "{0} must be a relative path that stays inside the root.": "{0} deve ser um caminho relativo que não saia da raiz.",
-  "Not available yet.": "Ainda não disponível.",
   "The connection to the server was lost.": "A conexão com o servidor caiu.",
   "Could not read the key {0}.": "Não foi possível ler a chave {0}.",
   "Authentication failed for {0}@{1}. Neither ssh-agent nor the private keys were accepted.": "Falha na autenticação de {0}@{1}. Nem o ssh-agent nem as chaves privadas foram aceitos.",
@@ -94,5 +96,18 @@
   "Conflict": "Conflito",
   "Could not preserve the modification time of {0} file(s).": "Não foi possível preservar a data de {0} arquivo(s).",
   "Create configuration": "Criar configuração",
-  "{0} does not exist.": "{0} não existe."
+  "{0} does not exist.": "{0} não existe.",
+  "Files cannot be moved between Servers.": "Não é possível mover arquivos entre Servidores.",
+  "Open": "Abrir",
+  "Save or close \"{0}\" first.": "Salve ou feche \"{0}\" antes.",
+  "Only the link is removed, not what it points to.": "Só o link é removido, não aquilo para onde ele aponta.",
+  "The folder and everything inside it will be removed.": "A pasta e tudo o que há dentro dela serão removidos.",
+  "Delete": "Apagar",
+  "Delete \"{0}\" from {1}?": "Apagar \"{0}\" de {1}?",
+  "This cannot be undone.": "Não é possível desfazer.",
+  "New name for \"{0}\" on {1}": "Novo nome para \"{0}\" em {1}",
+  "Invalid name.": "Nome inválido.",
+  "\"{0}\" already exists.": "\"{0}\" já existe.",
+  "Could not rename \"{0}\".": "Não foi possível renomear \"{0}\".",
+  "Choose where to download in the project": "Escolha onde baixar no projeto"
 }

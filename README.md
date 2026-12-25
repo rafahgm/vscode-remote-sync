@@ -11,10 +11,11 @@ From the Explorer menu, the editor menu or the Command Palette:
 - **Upload** and **Download** files, folders and multiple selections, using the default server.
 - **Upload to…** and **Download from…** to pick a server.
 - **Compare with Remote**: a diff between a local file and the one on the default server.
+- **Remote Browser**, a view in the Explorer: open and edit files directly on the server, rename, delete and download. Saving writes to the server immediately and does not touch your local copy.
 
-Only what differs is transferred, and nothing is ever deleted at the destination. The interface is available in English and Brazilian Portuguese.
+Transfers only send what differs and never delete anything at the destination. The interface is available in English and Brazilian Portuguese.
 
-Not yet supported: browsing the server, `ProxyJump` / `ProxyCommand`, and password authentication.
+Not yet supported: creating files and folders in the Remote Browser, `ProxyJump` / `ProxyCommand`, and password authentication.
 
 ## Requirements
 
@@ -25,7 +26,7 @@ Not yet supported: browsing the server, `ProxyJump` / `ProxyCommand`, and passwo
 
 ## Configuration
 
-Create `.vscode/sftp-file-sync.json` in your project. If it does not exist, the first Upload offers to create it. It holds no passwords, so it can be committed.
+Create `.vscode/sftp-file-sync.json` in your project. If it does not exist, the first Upload offers to create it. If you create it by hand and the Remote Browser does not appear, reload the window. It holds no passwords, so it can be committed.
 
 ```jsonc
 {
@@ -65,6 +66,12 @@ Create `.vscode/sftp-file-sync.json` in your project. If it does not exist, the 
 ## Conflicts
 
 After transferring a file (or finding it identical), the extension keeps a transfer record on your machine. If the **destination** changes after that (the server on Upload, your file on Download), it is not overwritten: it appears under **Conflicts (SFTP File Sync)** in the Explorer, where you can see the diff, overwrite or skip. For a single file, you are asked right away. On Download, unsaved files are saved first and count as your changes.
+
+## Editing on the server
+
+Saving is refused when the file on the server is newer and its size changed; a change by someone else that keeps the same size can be overwritten.
+
+Changes made in the Remote Browser are not part of the transfer record, so a later Upload of the same file reports a conflict instead of undoing them. Saving writes straight into the file, to keep its owner, permissions and links: a connection lost in the middle of a save can leave it truncated on the server, while your text stays unsaved in the editor.
 
 ## First transfer
 
