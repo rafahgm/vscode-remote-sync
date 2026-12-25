@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { ConnectionConfig } from '../config/types';
+import { t } from '../l10n';
 
 const run = promisify(execFile);
 
@@ -32,7 +33,7 @@ export async function resolveConnection(
 
   if (connection.kind === 'inline') {
     const key = connection.privateKey && expandHome(connection.privateKey);
-    if (key && !isAbsolute(key)) throw new Error('"privateKey" deve ser um caminho absoluto ou começar com "~/".');
+    if (key && !isAbsolute(key)) throw new Error(t('"privateKey" must be an absolute path or start with "~/".'));
     return {
       host: connection.host,
       port: connection.port,
@@ -58,7 +59,7 @@ export async function resolveConnection(
 
   for (const key of ['proxyjump', 'proxycommand']) {
     if (first(key) && first(key) !== 'none') {
-      throw new Error(`O alias "${connection.alias}" usa ${key}, que ainda não é suportado.`);
+      throw new Error(t('The alias "{0}" uses {1}, which is not supported yet.', connection.alias, key));
     }
   }
 

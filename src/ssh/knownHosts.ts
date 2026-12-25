@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { promisify } from 'node:util';
+import { t } from '../l10n';
 
 const run = promisify(execFile);
 
@@ -30,7 +31,7 @@ export async function lookupKnownKeys(files: string[], spec: string): Promise<Kn
     } catch (error) {
       // Sai com 1 quando não encontra, e falha também se o arquivo não existe.
       if ((error as { code?: unknown }).code === 'ENOENT') {
-        throw new Error('O comando ssh-keygen não foi encontrado; instale o cliente OpenSSH.');
+        throw new Error(t('The ssh-keygen command was not found; install the OpenSSH client.'));
       }
       continue;
     }

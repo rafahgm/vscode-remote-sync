@@ -4,6 +4,7 @@ import { exclusionFilter } from '../paths/exclusions';
 import { coversMapping, toRemotePath } from '../paths/mapping';
 import { localSide, type Side } from './fs';
 import type { TransferItem } from './executor';
+import { t } from '../l10n';
 
 export type Direction = 'upload' | 'download';
 
@@ -64,7 +65,7 @@ export async function collect(request: CollectRequest): Promise<Collected> {
       return;
     }
     if (kind !== 'directory') {
-      warnings.push(`Ignorado (link quebrado ou arquivo especial): ${path}`);
+      warnings.push(t('Skipped (broken link or special file): {0}', path));
       return;
     }
     // Não desce em pastas que não levam a nenhum Mapeamento.
@@ -81,7 +82,7 @@ export async function collect(request: CollectRequest): Promise<Collected> {
     // Só os ancestrais: a mesma pasta alcançada por dois links deve ir pelos dois.
     const real = await side.realpath(source);
     if (ancestors.has(real)) {
-      warnings.push(`Ignorado (laço de links simbólicos): ${path}`);
+      warnings.push(t('Skipped (symbolic link loop): {0}', path));
       return;
     }
     const inner = new Set(ancestors).add(real);
@@ -114,13 +115,13 @@ export async function collect(request: CollectRequest): Promise<Collected> {
       }
       const entry = await side.stat(source);
       if (!entry) {
-        fail(path, download ? `Não existe em ${server.name}.` : 'Não existe no projeto.');
+        fail(path, download ? t('Does not exist on {0}.', server.name) : t('Does not exist in the project.'));
         return;
       }
       if (download) {
         const here = (await localSide.stat(local(path)))?.kind;
         if (here && here !== entry.kind) {
-          fail(path, 'É uma pasta de um lado e um arquivo do outro.');
+          fail(path, t('It is a folder on one side and a file on the other.'));
           return;
         }
       }

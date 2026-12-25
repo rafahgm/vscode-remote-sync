@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Server } from '../../src/config/types';
 import { collect } from '../../src/transfer/collect';
+import { isSafeName } from '../../src/transfer/fs';
 import { Registro } from '../../src/transfer/registro';
 
 const dir = mkdtempSync(join(tmpdir(), 'remote-sync-unit-'));
@@ -35,8 +36,8 @@ describe('collectForUpload', () => {
     expect(items.map((i) => i.localPath).sort()).toEqual([
       'public/css/a.css', 'public/storage/f.txt', 'raiz.php', 'storage/app/f.txt',
     ]);
-    expect(warnings.join()).toMatch(/laço.*public\/css\/volta/);
-    expect(warnings.join()).toMatch(/quebrado/);
+    expect(warnings.join()).toMatch(/loop.*public\/css\/volta/);
+    expect(warnings.join()).toMatch(/broken/);
   });
 
   it('desce só até as pastas mapeadas', async () => {
@@ -71,5 +72,14 @@ describe('Registro', () => {
     let backup = '';
     await Registro.load(file, (path) => (backup = path));
     expect(readFileSync(backup, 'utf8')).toBe('{');
+  });
+});
+
+describe('nomes vindos do Servidor', () => {
+  it('recusa o que sairia da pasta, conforme o sistema local', () => {
+    expect(isSafeName('a/b', 'linux')).toBe(false);
+    expect(isSafeName('a\\b', 'linux')).toBe(true);
+    for (const name of ['..\\..\\x', 'C:x', 'a.txt:fluxo']) expect(isSafeName(name, 'win32')).toBe(false);
+    expect(isSafeName('a.txt', 'win32')).toBe(true);
   });
 });

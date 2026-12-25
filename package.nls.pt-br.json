@@ -1,0 +1,13 @@
+{
+  "description": "Envie, baixe e compare arquivos do projeto com servidores remotos via SFTP, com detecção de Conflitos.",
+  "command.upload": "Upload",
+  "command.uploadTo": "Upload para…",
+  "command.download": "Download",
+  "command.downloadFrom": "Download de…",
+  "command.compare": "Comparar com remoto",
+  "command.conflict.overwrite": "Sobrescrever",
+  "command.conflict.overwriteLocal": "Sobrescrever local",
+  "command.conflict.diff": "Ver diff",
+  "command.conflict.skip": "Pular",
+  "view.conflicts": "Conflitos (SFTP File Sync)"
+}

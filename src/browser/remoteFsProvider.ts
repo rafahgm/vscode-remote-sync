@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
+import { t } from '../l10n';
 
-export const SCHEME = 'remote-sync';
+export const SCHEME = 'sftp-file-sync';
 
 export interface RemoteLocation {
   folder: string;
@@ -42,7 +43,7 @@ export class RemoteFsProvider implements vscode.FileSystemProvider {
     return new vscode.Disposable(() => {});
   }
   readDirectory(): never {
-    throw vscode.FileSystemError.Unavailable('Ainda não disponível.');
+    throw vscode.FileSystemError.Unavailable(t('Not available yet.'));
   }
   createDirectory(uri: vscode.Uri): never {
     throw vscode.FileSystemError.NoPermissions(uri);

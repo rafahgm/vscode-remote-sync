@@ -5,6 +5,7 @@ import {
   type HostKeyStatus,
 } from './knownHosts';
 import type { ResolvedConnection } from './resolveConnection';
+import { t } from '../l10n';
 
 export interface ConnectDependencies {
   /** Passphrases guardadas, por caminho de chave. */
@@ -33,7 +34,7 @@ export async function connect(target: ResolvedConnection, deps: ConnectDependenc
     try {
       privateKey = await readFile(path);
     } catch (error) {
-      if (target.identityRequired) throw new Error(`Não foi possível ler a chave ${path}.`, { cause: error });
+      if (target.identityRequired) throw new Error(t('Could not read the key {0}.', path), { cause: error });
       continue;
     }
     const unlocked = await unlock(path, privateKey, deps);
@@ -46,8 +47,7 @@ export async function connect(target: ResolvedConnection, deps: ConnectDependenc
   }
 
   throw new Error(
-    `Falha na autenticação de ${target.username}@${target.host}. ` +
-      'Nem o ssh-agent nem as chaves privadas foram aceitos.',
+    t('Authentication failed for {0}@{1}. Neither ssh-agent nor the private keys were accepted.', target.username, target.host),
   );
 }
 
@@ -74,7 +74,7 @@ async function unlock(
       return { passphrase };
     }
   }
-  throw new Error(`Passphrase incorreta para a chave ${path}.`);
+  throw new Error(t('Wrong passphrase for the key {0}.', path));
 }
 
 /** Uma tentativa de conexão, confirmando antes a chave de um host desconhecido. */
@@ -94,7 +94,7 @@ async function attempt(
       client.on('ready', () => resolve());
       // O ouvinte fica para sempre: um erro sem ouvinte derrubaria o processo.
       client.on('error', reject);
-      client.on('close', () => reject(new Error('A conexão foi encerrada pelo servidor.')));
+      client.on('close', () => reject(new Error(t('The server closed the connection.'))));
       client.connect({
         host: target.host,
         port: target.port,
@@ -116,18 +116,18 @@ async function attempt(
     if (presented && status === 'unknown') {
       // A pergunta acontece fora do handshake para não estourar o tempo limite.
       if (!(await deps.confirmHost(spec, keyType(presented), fingerprint(presented)))) {
-        throw new Error(`Conexão cancelada: a chave do host ${spec} não foi confirmada.`);
+        throw new Error(t('Connection cancelled: the host key of {0} was not confirmed.', spec));
       }
-      if (!target.knownHostsFiles[0]) throw new Error('Nenhum arquivo known_hosts configurado.');
+      if (!target.knownHostsFiles[0]) throw new Error(t('No known_hosts file is configured.'));
       await addKnownKey(target.knownHostsFiles[0], spec, presented);
       return attempt(target, deps, auth);
     }
     if (presented && (status === 'changed' || status === 'revoked')) {
-      throw new Error(
-        `A chave do host ${spec} ${status === 'revoked' ? 'foi revogada' : 'mudou'} ` +
-          `(recebida: ${fingerprint(presented)}). Conexão recusada. ` +
-          'Se a troca for legítima, remova a entrada antiga com "ssh-keygen -R".',
-      );
+      const problem =
+        status === 'revoked'
+          ? t('The host key of {0} was revoked (received: {1}).', spec, fingerprint(presented))
+          : t('The host key of {0} has changed (received: {1}).', spec, fingerprint(presented));
+      throw new Error(`${problem} ${t('Connection refused. If the change is legitimate, remove the old entry with "ssh-keygen -R".')}`);
     }
     const { level, code } = error as { level?: string; code?: string };
     if (level === 'client-authentication' || level === 'agent') {
@@ -135,8 +135,7 @@ async function attempt(
     }
     if (code === 'ENOTFOUND') {
       throw new Error(
-        `Host "${target.host}" não encontrado. Se for um alias, confira se ele existe no ~/.ssh/config ` +
-          'desta máquina (no WSL, o do Linux, não o do Windows).',
+        t('Host "{0}" not found. If it is an alias, check that it exists in ~/.ssh/config on this machine (on WSL, the Linux one, not the Windows one).', target.host),
       );
     }
     throw error;

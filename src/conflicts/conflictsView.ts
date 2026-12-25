@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import type { Direction } from '../transfer/collect';
 import type { Conflict } from '../transfer/executor';
+import { t } from '../l10n';
 
 export interface PendingConflict extends Conflict {
   /** Pasta do projeto. */
@@ -12,10 +13,10 @@ export interface PendingConflict extends Conflict {
 /** Datas dos dois lados; no Download a origem é o Servidor. */
 export function conflictDates(conflict: PendingConflict): string {
   const upload = conflict.direction === 'upload';
-  const date = ({ mtime }: { mtime: number }) => new Date(mtime * 1000).toLocaleString('pt-BR');
+  const date = ({ mtime }: { mtime: number }) => new Date(mtime * 1000).toLocaleString(vscode.env.language);
   const remote = upload ? conflict.destination : conflict.source;
   const local = upload ? conflict.source : conflict.destination;
-  return `No servidor: ${date(remote)}\nLocal: ${date(local)}`;
+  return `${t('On the server: {0}', date(remote))}\n${t('Local: {0}', date(local))}`;
 }
 
 const key = (c: Pick<PendingConflict, 'folder' | 'server'> & { item: { localPath: string } }) =>
@@ -47,13 +48,13 @@ export class ConflictsView implements vscode.TreeDataProvider<PendingConflict> {
     item.description = `${conflict.server} · ${download ? 'Download' : 'Upload'}`;
     item.tooltip = conflictDates(conflict);
     item.iconPath = new vscode.ThemeIcon('warning');
-    item.contextValue = `remoteSync.conflict.${conflict.direction}`;
-    item.command = { command: 'remoteSync.conflict.diff', title: 'Ver diff', arguments: [conflict] };
+    item.contextValue = `sftpFileSync.conflict.${conflict.direction}`;
+    item.command = { command: 'sftpFileSync.conflict.diff', title: t('Show diff'), arguments: [conflict] };
     return item;
   }
 
   private changed(): void {
-    void vscode.commands.executeCommand('setContext', 'remoteSync.hasConflicts', this.conflicts.size > 0);
+    void vscode.commands.executeCommand('setContext', 'sftpFileSync.hasConflicts', this.conflicts.size > 0);
     this.changes.fire();
   }
 }

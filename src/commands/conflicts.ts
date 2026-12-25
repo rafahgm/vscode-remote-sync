@@ -6,22 +6,26 @@ import { conflictDates, type PendingConflict } from '../conflicts/conflictsView'
 import { log } from '../log';
 import { toRemotePath } from '../paths/mapping';
 import { transferFile } from '../transfer/executor';
+import { t } from '../l10n';
 
 /** Transferência de um único arquivo em Conflito: decide na hora. Fechar a janela é pular. */
 export async function resolveSingle(app: App, conflict: PendingConflict): Promise<void> {
   const download = conflict.direction === 'download';
-  const action = download ? 'Sobrescrever local' : 'Sobrescrever';
-  const where = download ? 'no projeto' : `em ${conflict.server}`;
+  const action = download ? t('Overwrite local') : t('Overwrite');
+  const diff = t('Show diff');
+  const { localPath } = conflict.item;
   const choice = await vscode.window.showWarningMessage(
-    `Conflito: "${conflict.item.localPath}" mudou ${where}.`,
+    download
+      ? t('Conflict: "{0}" changed in the project.', localPath)
+      : t('Conflict: "{0}" changed on {1}.', localPath, conflict.server),
     { modal: true, detail: conflictDates(conflict) },
     action,
-    'Ver diff',
+    diff,
   );
   if (choice === action) await overwrite(app, conflict);
   else {
     app.conflicts.remove(conflict.folder, conflict.server, conflict.item.localPath);
-    if (choice === 'Ver diff') {
+    if (choice === diff) {
       app.conflicts.add(conflict);
       await showDiff(app, conflict);
     }
@@ -35,7 +39,7 @@ export async function overwrite(app: App, conflict: PendingConflict): Promise<vo
     const server = config?.servers.find((s) => s.name === conflict.server);
     if (!server || toRemotePath(server, item.localPath) !== item.remotePath) {
       app.conflicts.remove(folder, conflict.server, item.localPath);
-      throw new Error('A configuração mudou desde o Conflito; transfira novamente.');
+      throw new Error(t('The configuration changed since the Conflict; transfer again.'));
     }
 
     // O lado local do diff é editável: o que foi mesclado ali precisa ser salvo. No
@@ -47,14 +51,17 @@ export async function overwrite(app: App, conflict: PendingConflict): Promise<vo
     if (outcome.status === 'conflict') {
       app.conflicts.add({ ...outcome, folder, server: server.name, direction: conflict.direction });
       void vscode.window.showWarningMessage(
-        `Remote Sync: "${item.localPath}" mudou de novo. Confira antes de sobrescrever.`,
+        `SFTP File Sync: ${t('"{0}" changed again. Check it before overwriting.', item.localPath)}`,
       );
       return;
     }
     app.conflicts.remove(folder, server.name, item.localPath);
-    const done = conflict.direction === 'upload' ? `enviado para ${server.name}` : `baixado de ${server.name}`;
-    log().info(`Sobrescrito: ${item.localPath} ${done}.`);
-    vscode.window.setStatusBarMessage(`$(check) ${item.localPath} ${done}`, 5000);
+    const done =
+      conflict.direction === 'upload'
+        ? t('{0} uploaded to {1}', item.localPath, server.name)
+        : t('{0} downloaded from {1}', item.localPath, server.name);
+    log().info(t('Overwritten: {0}.', done));
+    vscode.window.setStatusBarMessage(`$(check) ${done}`, 5000);
   } catch (error) {
     reportError(error);
   }

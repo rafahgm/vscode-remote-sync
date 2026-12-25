@@ -24,8 +24,9 @@ const isExcluded = (path: string, patterns: string[]) => exclusionFilter(pattern
 describe('exclusionFilter', () => {
   it('aplica o padrão de fábrica em qualquer nível', () => {
     expect(isExcluded('a/node_modules/b/c.js', [])).toBe(true);
+    for (const path of ['.env', 'app/.env', '.env.production']) expect(isExcluded(path, [])).toBe(true);
+    expect(isExcluded('src/env.ts', [])).toBe(false);
     expect(isExcluded('.git/config', [])).toBe(true);
-    expect(isExcluded('src/.env', [])).toBe(false);
   });
   it('distingue padrões com e sem barra', () => {
     expect(isExcluded('logs/x/a.log', ['*.log'])).toBe(true);

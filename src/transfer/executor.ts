@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import type { Child, Entry, Side } from './fs';
 import { classify, sameState, type FileState, type TransferRecord } from './planner';
+import { t } from '../l10n';
 
 export interface TransferItem {
   /** Relativo à raiz do projeto, com "/". */
@@ -52,9 +53,9 @@ export async function transferFile(
 ): Promise<Outcome> {
   const { source, destination, records } = environment;
   const from = await source.stat(item.sourcePath);
-  if (from?.kind !== 'file') throw new Error('O arquivo de origem não existe mais.');
+  if (from?.kind !== 'file') throw new Error(t('The source file no longer exists.'));
   const to = await lookup(item.destinationPath);
-  if (to && to.kind !== 'file') throw new Error(`O destino ${item.destinationPath} não é um arquivo.`);
+  if (to && to.kind !== 'file') throw new Error(t('The destination {0} is not a file.', item.destinationPath));
 
   const sourceState = state(from);
   const destinationState = to && state(to);
@@ -70,7 +71,7 @@ export async function transferFile(
     return { status: 'conflict', item, source: sourceState, destination: destinationState! };
   }
 
-  if (!to) await destination.makeDirectories(posix.dirname(item.destinationPath));
+  if (!to) await destination.makeDirectories(destination.parent(item.destinationPath));
   const stillSame = async () => {
     const now = await destination.stat(item.destinationPath);
     return destinationState ? now?.kind === 'file' && sameState(now, destinationState) : !now;
@@ -80,7 +81,7 @@ export async function transferFile(
   } catch (error) {
     if (!(error instanceof DestinationChanged)) throw error;
     const now = await destination.stat(item.destinationPath);
-    if (now?.kind !== 'file') throw new Error(`O destino ${item.destinationPath} mudou durante a transferência.`);
+    if (now?.kind !== 'file') throw new Error(t('The destination {0} changed during the transfer.', item.destinationPath));
     return { status: 'conflict', item, source: sourceState, destination: state(now) };
   }
   let timePreserved = true;

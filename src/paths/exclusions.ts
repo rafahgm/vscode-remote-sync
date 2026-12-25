@@ -1,6 +1,6 @@
 import picomatch from 'picomatch';
 
-export const DEFAULT_EXCLUSIONS = ['.git', '.vscode', 'node_modules', '.DS_Store'];
+export const DEFAULT_EXCLUSIONS = ['.git', '.vscode', 'node_modules', '.DS_Store', '.env', '.env.*'];
 
 /**
  * Padrões sem "/" valem em qualquer nível; com "/", a partir da raiz do projeto.

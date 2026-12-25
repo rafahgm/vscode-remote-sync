@@ -51,7 +51,7 @@ afterAll(() => {
 
 describe('chave do host', () => {
   it('recusa host desconhecido não confirmado, sem gravar nada', async () => {
-    await expect(connect(target(), deps('', false))).rejects.toThrow(/não foi confirmada/);
+    await expect(connect(target(), deps('', false))).rejects.toThrow(/was not confirmed/);
     expect(existsSync(knownHosts)).toBe(false);
   });
 
@@ -71,7 +71,7 @@ describe('chave do host', () => {
     const forged = join(dir, 'forged_hosts');
     const other = readFileSync(`${strangerKey}.pub`, 'utf8').split(' ').slice(0, 2).join(' ');
     writeFileSync(forged, `[127.0.0.1]:${port} ${other}\n`);
-    await expect(connect(target({ knownHostsFiles: [forged] }), deps())).rejects.toThrow(/mudou/);
+    await expect(connect(target({ knownHostsFiles: [forged] }), deps())).rejects.toThrow(/has changed/);
   });
 });
 
@@ -91,7 +91,7 @@ describe('autenticação', () => {
 
   it('desiste depois de passphrases erradas', async () => {
     stored.clear();
-    await expect(connect(target({ identityFiles: [lockedKey] }), deps('errada'))).rejects.toThrow(/Passphrase incorreta/);
+    await expect(connect(target({ identityFiles: [lockedKey] }), deps('errada'))).rejects.toThrow(/Wrong passphrase/);
   });
 
   it('usa o ssh-agent sem pedir passphrase', async () => {
@@ -107,7 +107,7 @@ describe('autenticação', () => {
   });
 
   it('falha com mensagem clara quando nada é aceito', async () => {
-    await expect(connect(target({ identityFiles: [strangerKey] }), deps())).rejects.toThrow(/Falha na autenticação/);
+    await expect(connect(target({ identityFiles: [strangerKey] }), deps())).rejects.toThrow(/Authentication failed/);
   });
 });
 

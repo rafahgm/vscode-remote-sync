@@ -1,6 +1,7 @@
 import type { Client, SFTPWrapper } from 'ssh2';
 import { connect, type ConnectDependencies } from './connect';
 import type { ResolvedConnection } from './resolveConnection';
+import { t } from '../l10n';
 
 export interface Session {
   client: Client;
@@ -37,7 +38,7 @@ export class ConnectionPool {
         client.sftp((error, value) => (error ? reject(error) : resolve(value)));
       });
       const waiting = new Set<(error: Error) => void>();
-      const lost = () => new Error('A conexão com o servidor caiu.');
+      const lost = () => new Error(t('The connection to the server was lost.'));
       const session: Session = {
         client,
         sftp,

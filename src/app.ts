@@ -16,8 +16,9 @@ import type { Direction } from './transfer/collect';
 import { DestinationChanged, type TransferEnvironment } from './transfer/executor';
 import { call, localSide, remoteSide } from './transfer/fs';
 import { Registro } from './transfer/registro';
+import { t } from './l10n';
 
-export const CONFIG_PATH = '.vscode/remote-sync.json';
+export const CONFIG_PATH = '.vscode/sftp-file-sync.json';
 
 /** O que os comandos compartilham. */
 export class App {
@@ -45,7 +46,7 @@ export class App {
       const name = createHash('sha256').update(folder).digest('hex').slice(0, 24);
       const file = join(this.context.globalStorageUri.fsPath, 'registro', `${name}.json`);
       registro = Registro.load(file, (backup) =>
-        log().warn(`O Registro de transferência estava ilegível e foi movido para ${backup}.`),
+        log().warn(t('The transfer record was unreadable and was moved to {0}.', backup)),
       );
       this.registros.set(folder, registro);
       registro.catch(() => this.registros.delete(folder));
@@ -110,7 +111,7 @@ export class App {
   private async remoteSession(location: RemoteLocation) {
     const config = await readConfig(vscode.Uri.file(location.folder));
     const server = config?.servers.find((s) => s.name === location.server);
-    if (!server) throw vscode.FileSystemError.Unavailable(`O Servidor "${location.server}" não está mais configurado.`);
+    if (!server) throw vscode.FileSystemError.Unavailable(t('Server "{0}" is no longer configured.', location.server));
     return (await this.connect(server)).session;
   }
 
@@ -150,7 +151,7 @@ export async function saveDirty(
     const path = relative(project, document.uri.fsPath).split(sep).join(posix.sep);
     const inScope = paths.some((p) => p === '' || path === p || path.startsWith(`${p}/`));
     if (!inScope || path.startsWith('../') || isExcluded(path)) continue;
-    if (!(await document.save())) throw new Error(`Não foi possível salvar "${path}".`);
+    if (!(await document.save())) throw new Error(t('Could not save "{0}".', path));
   }
 }
 
@@ -158,7 +159,7 @@ export function reportError(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   log().error(message);
   const prefix = error instanceof ConfigError ? `${CONFIG_PATH}: ` : '';
-  void vscode.window.showErrorMessage(`Remote Sync: ${prefix}${message}`);
+  void vscode.window.showErrorMessage(`SFTP File Sync: ${prefix}${message}`);
 }
 
 function dependencies(context: vscode.ExtensionContext): ConnectDependencies {
@@ -170,11 +171,11 @@ function dependencies(context: vscode.ExtensionContext): ConnectDependencies {
       delete: (path) => context.secrets.delete(id(path)),
     },
     askPassphrase: (path) =>
-      vscode.window.showInputBox({ prompt: `Passphrase da chave ${path}`, password: true, ignoreFocusOut: true }),
+      vscode.window.showInputBox({ prompt: t('Passphrase for key {0}', path), password: true, ignoreFocusOut: true }),
     confirmHost: async (host, type, fingerprint) => {
-      const trust = 'Confiar';
+      const trust = t('Trust');
       const choice = await vscode.window.showWarningMessage(
-        `O host ${host} ainda não é conhecido. Confiar nele?`,
+        t('Host {0} is not known yet. Do you trust it?', host),
         { modal: true, detail: `${type}\n${fingerprint}` },
         trust,
       );

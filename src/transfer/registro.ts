@@ -35,7 +35,7 @@ export class Registro {
     try {
       return new Registro(file, new Map(Object.entries(JSON.parse(text) as Record<string, Saved>)));
     } catch {
-      const backup = `${file}.corrompido`;
+      const backup = `${file}.corrupt`;
       await rename(file, backup);
       onCorrupt?.(backup);
       return new Registro(file, new Map());

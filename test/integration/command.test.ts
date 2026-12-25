@@ -27,6 +27,7 @@ vi.mock('vscode', async () => {
   };
   return {
     FileSystemError,
+    env: { language: 'en' },
     FileType: { File: 1, Directory: 2 },
     FileChangeType: { Changed: 1 },
     ProgressLocation: { Notification: 15 },
@@ -87,7 +88,7 @@ function write(path: string, content: string, mtime = 1_700_000_000) {
 }
 
 function configure(root: string) {
-  write('.vscode/remote-sync.json', JSON.stringify({
+  write('.vscode/sftp-file-sync.json', JSON.stringify({
     exclude: ['*.log'],
     servers: [{
       name: 'HML', host: '127.0.0.1', port: server.port, username: 'deploy', privateKey: key,
@@ -139,7 +140,7 @@ beforeAll(async () => {
       delete: async (k: string) => void values.delete(k),
     },
   } as never);
-  ui.answer = 'Confiar';
+  ui.answer = 'Trust';
 }, 180_000);
 
 afterAll(() => {
@@ -151,7 +152,7 @@ afterAll(() => {
 
 describe('Upload', () => {
   it('envia o projeto, respeitando Exclusões', async () => {
-    expect(await send('')).toContain('4 enviado(s), 0 igual(is).');
+    expect(await send('')).toContain('4 uploaded, 0 identical.');
     ui.answer = undefined;
     expect(server.run('cd /var/www/site && find . -type f | sort')).toBe(
       './a.txt\n./atalho/c.txt\n./sub/b.txt\n./sub/fundo/c.txt',
@@ -159,7 +160,7 @@ describe('Upload', () => {
   });
 
   it('não envia nada na segunda vez', async () => {
-    expect(await send('')).toContain('0 enviado(s), 4 igual(is).');
+    expect(await send('')).toContain('0 uploaded, 4 identical.');
   });
 
   it('acusa Conflito quando o servidor mudou e o local mudou depois', async () => {
@@ -168,7 +169,7 @@ describe('Upload', () => {
     write('sub/b.txt', 'b2', 2_000_000_000);
     server.run('printf extra > /var/www/site/so-no-servidor.txt');
 
-    expect(await send('')).toContain('1 enviado(s), 2 igual(is), 1 Conflito(s).');
+    expect(await send('')).toContain('1 uploaded, 2 identical, 1 Conflict(s).');
     expect(cat('site/a.txt')).toBe('remoto');
     expect(cat('site/sub/b.txt')).toBe('b2');
     expect(cat('site/so-no-servidor.txt')).toBe('extra');
@@ -178,14 +179,14 @@ describe('Upload', () => {
   it('Pular só tira da lista; o Conflito volta no próximo Upload', async () => {
     skip(app, conflicts()[0]);
     expect(conflicts()).toEqual([]);
-    expect(await send('')).toContain('1 Conflito(s)');
+    expect(await send('')).toContain('1 Conflict(s)');
   });
 
   it('Sobrescrever pergunta de novo se o servidor mudou outra vez', async () => {
     server.run('printf outra-vez > /var/www/site/a.txt');
     ui.messages = [];
     await overwrite(app, conflicts()[0]);
-    expect(ui.messages.join()).toContain('mudou de novo');
+    expect(ui.messages.join()).toContain('changed again');
     expect(cat('site/a.txt')).toBe('outra-vez');
 
     await overwrite(app, conflicts()[0]);
@@ -196,11 +197,11 @@ describe('Upload', () => {
   it('registra o que encontrou igual sem ter enviado', async () => {
     write('igual.txt', 'mesmo');
     server.run('printf mesmo > /var/www/site/igual.txt && touch -d @1700000000 /var/www/site/igual.txt');
-    expect(await send('igual.txt')).toContain('já está igual');
+    expect(await send('igual.txt')).toContain('is already identical');
     server.run('printf remoto > /var/www/site/igual.txt');
     write('igual.txt', 'local', 2_000_000_000);
     ui.answer = undefined; // fecha a janela do Conflito
-    expect(await send('igual.txt')).toContain('mudou em HML');
+    expect(await send('igual.txt')).toContain('changed on HML');
     expect(cat('site/igual.txt')).toBe('remoto');
   });
 
@@ -208,23 +209,23 @@ describe('Upload', () => {
     server.run('printf v > /var/www/site/alheio.txt && chmod 666 /var/www/site/alheio.txt', 'root');
     server.run('touch -d @1600000000 /var/www/site/alheio.txt', 'root');
     write('alheio.txt', 'conteudo');
-    expect(await send('alheio.txt')).toContain('enviado para HML');
+    expect(await send('alheio.txt')).toContain('uploaded to HML');
     expect(server.run('stat -c %Y /var/www/site/alheio.txt')).not.toBe('1700000000');
-    expect(await send('alheio.txt')).toContain('já está igual');
+    expect(await send('alheio.txt')).toContain('is already identical');
   });
 
   it('segue depois de um erro em um arquivo', async () => {
     server.run('printf x > /var/www/site/protegido.txt && chmod 644 /var/www/site/protegido.txt && touch -d @1600000000 /var/www/site/protegido.txt', 'root');
     write('protegido.txt', 'novo');
     write('depois.txt', 'ok');
-    expect(await send('protegido.txt', 'depois.txt')).toContain('1 enviado(s), 0 igual(is), 1 erro(s)');
+    expect(await send('protegido.txt', 'depois.txt')).toContain('1 uploaded, 0 identical, 1 error(s)');
     expect(cat('site/depois.txt')).toBe('ok');
   });
 
   it('ignora o Registro de outra Raiz do servidor', async () => {
     server.run('mkdir -p /var/www/v2/site && printf antigo > /var/www/v2/site/a.txt && touch -d @1600000000 /var/www/v2/site/a.txt');
     configure('/var/www/v2');
-    expect(await send('a.txt')).toContain('enviado para HML');
+    expect(await send('a.txt')).toContain('uploaded to HML');
     configure('/var/www');
   });
 
@@ -233,7 +234,7 @@ describe('Upload', () => {
     server.run("pkill -f '^sshd[^ ]*: deploy'", 'root');
     await new Promise((r) => setTimeout(r, 500));
     write('nova.txt', 'n');
-    expect(await send('nova.txt')).toContain('enviado para HML');
+    expect(await send('nova.txt')).toContain('uploaded to HML');
     expect(existsSync(join(dir, 'storage', 'registro'))).toBe(true);
   });
 
@@ -243,20 +244,20 @@ describe('Upload', () => {
     expect(server.run('stat -c %a /var/www/site/modo.sh')).toBe('644');
     server.run('chmod 755 /var/www/site/modo.sh');
     write('modo.sh', 'dois', 1_700_000_100);
-    expect(await send('modo.sh')).toContain('enviado para HML');
+    expect(await send('modo.sh')).toContain('uploaded to HML');
     expect(server.run('stat -c "%a %Y" /var/www/site/modo.sh')).toBe('755 1700000100');
   });
 
   it('envia arquivo vazio e nome com espaços', async () => {
     write('com espaço/a b.txt', '');
-    expect(await send('com espaço')).toContain('1 enviado(s)');
+    expect(await send('com espaço')).toContain('1 uploaded');
     expect(server.run("stat -c %s '/var/www/site/com espaço/a b.txt'")).toBe('0');
   });
 
   it('recusa destino que é pasta', async () => {
     server.run('mkdir -p /var/www/site/eh-pasta');
     write('eh-pasta', 'x');
-    expect(await send('eh-pasta')).toContain('não é um arquivo');
+    expect(await send('eh-pasta')).toContain('is not a file');
   });
 
   it('não diz que está igual quando o Upload é cancelado', async () => {
@@ -264,8 +265,8 @@ describe('Upload', () => {
     ui.cancel = true;
     const output = await send('cancelado.txt');
     ui.cancel = false;
-    expect(output).toContain('Upload cancelado');
-    expect(output).not.toContain('igual');
+    expect(output).toContain('Upload cancelled');
+    expect(output).not.toContain('identical');
   });
 
   it('uma pasta local ilegível não impede o resto', async () => {
@@ -273,7 +274,7 @@ describe('Upload', () => {
     write('perm/fechada/x.txt', 'x');
     chmodSync(join(project, 'perm/fechada'), 0);
     try {
-      expect(await send('perm')).toContain('1 enviado(s), 0 igual(is), 1 erro(s)');
+      expect(await send('perm')).toContain('1 uploaded, 0 identical, 1 error(s)');
       expect(cat('site/perm/ok.txt')).toBe('ok');
     } finally {
       chmodSync(join(project, 'perm/fechada'), 0o755);
@@ -311,8 +312,8 @@ describe('Upload', () => {
     };
     const output = await send('lote');
     ui.onProgress = undefined;
-    expect(output).toContain('A conexão caiu');
-    expect(await send('lote')).not.toContain('erro');
+    expect(output).toContain('The connection was lost');
+    expect(await send('lote')).not.toContain('error');
   }, 60_000);
 });
 
@@ -341,7 +342,7 @@ describe('Download', () => {
     publish('down/node_modules/y.js', 'y');
     write('down/so-local.txt', 'meu');
 
-    expect(await receive('down')).toContain('3 baixado(s), 0 igual(is).');
+    expect(await receive('down')).toContain('3 downloaded, 0 identical.');
     expect(read('down/a.txt')).toBe('remoto-a');
     expect(read('down/novo/b.txt')).toBe('remoto-b');
     expect(read('down/vazio')).toBe('');
@@ -353,17 +354,17 @@ describe('Download', () => {
   });
 
   it('o Registro vale nos dois sentidos', async () => {
-    expect(await send('down')).toContain('1 enviado(s), 3 igual(is).'); // só o so-local
-    expect(await receive('down')).toContain('0 baixado(s), 4 igual(is).');
+    expect(await send('down')).toContain('1 uploaded, 3 identical.'); // só o so-local
+    expect(await receive('down')).toContain('0 downloaded, 4 identical.');
     // Enviado e depois mudado no servidor: baixa sem perguntar.
     publish('down/so-local.txt', 'mudou no servidor', 1_800_000_000);
-    expect(await receive('down')).toContain('1 baixado(s), 3 igual(is).');
+    expect(await receive('down')).toContain('1 downloaded, 3 identical.');
     expect(read('down/so-local.txt')).toBe('mudou no servidor');
-    expect(await send('down')).toContain('0 enviado(s), 4 igual(is).');
+    expect(await send('down')).toContain('0 uploaded, 4 identical.');
   });
 
   it('vale mesmo quando o servidor não aceitou preservar a data', async () => {
-    expect(await receive('alheio.txt')).toContain('já está igual');
+    expect(await receive('alheio.txt')).toContain('is already identical');
   });
 
   it('mantém as permissões do arquivo local', async () => {
@@ -376,7 +377,7 @@ describe('Download', () => {
 
   it('não sobrescreve mudança local, e Sobrescrever altera o local, não o servidor', async () => {
     write('down/a.txt', 'minha mudança', 1_500_000_000); // mais antiga: o Registro é que acusa
-    expect(await receive('down')).toContain('1 Conflito(s)');
+    expect(await receive('down')).toContain('1 Conflict(s)');
     expect(read('down/a.txt')).toBe('minha mudança');
     const [conflict] = conflicts();
     expect(conflict.direction).toBe('download');
@@ -400,7 +401,7 @@ describe('Download', () => {
     ui.documents.push(document);
     const output = await receive('down/a.txt');
     ui.documents.length = 0;
-    expect(output).toContain('mudou no projeto');
+    expect(output).toContain('changed in the project');
     expect(read('down/a.txt')).toBe('digitado sem salvar');
   });
 
@@ -413,7 +414,7 @@ describe('Download', () => {
       ui.onProgress = undefined;
       writeFileSync(join(project, 'durante/0-grande.bin'), 'editado no meio');
     };
-    expect(await receive('durante')).toContain('1 Conflito(s)');
+    expect(await receive('durante')).toContain('1 Conflict(s)');
     ui.onProgress = undefined;
     expect(read('durante/0-grande.bin')).toBe('editado no meio');
     expect(temporaries()).toEqual([]);
@@ -429,21 +430,21 @@ describe('Download', () => {
     };
     const output = await receive('queda');
     ui.onProgress = undefined;
-    expect(output).toContain('A conexão caiu');
+    expect(output).toContain('The connection was lost');
     expect(read('queda/0-grande.bin')).toBe('original');
     expect(temporaries()).toEqual([]);
   }, 60_000);
 
   it('com só uma pasta mapeada, baixa a partir da raiz do projeto', async () => {
     publish('so-public/sub/novo.txt', 'n');
-    write('.vscode/remote-sync.json', JSON.stringify({
+    write('.vscode/sftp-file-sync.json', JSON.stringify({
       servers: [{
         name: 'HML', host: '127.0.0.1', port: server.port, username: 'deploy', privateKey: key,
         root: '/var/www', mappings: [{ local: 'public', remote: 'site/so-public' }],
       }],
     }));
     try {
-      expect(await receive('')).toContain('1 baixado(s)');
+      expect(await receive('')).toContain('1 downloaded');
       expect(read('public/sub/novo.txt')).toBe('n');
     } finally {
       configure('/var/www');
@@ -453,15 +454,15 @@ describe('Download', () => {
   it('termina em laço remoto e segue depois de uma pasta ilegível', async () => {
     publish('estranho/ok.txt', 'ok');
     server.run('ln -s . /var/www/site/estranho/laco && mkdir -m 000 /var/www/site/estranho/fechada');
-    expect(await receive('estranho')).toContain('1 baixado(s), 0 igual(is), 1 erro(s)');
+    expect(await receive('estranho')).toContain('1 downloaded, 0 identical, 1 error(s)');
   });
 
   it('avisa quando o item não existe no servidor ou é de outro tipo', async () => {
     write('so-aqui.txt', 'x');
-    expect(await receive('so-aqui.txt')).toContain('Não existe em HML');
+    expect(await receive('so-aqui.txt')).toContain('Does not exist on HML');
     publish('tipo/dentro.txt', 'x');
     write('tipo', 'sou arquivo');
-    expect(await receive('tipo')).toContain('pasta de um lado e um arquivo do outro');
+    expect(await receive('tipo')).toContain('folder on one side and a file on the other');
     expect(read('tipo')).toBe('sou arquivo');
   });
 
@@ -486,6 +487,6 @@ describe('Download', () => {
     ui.messages = [];
     write('sem-par.txt', 'x');
     await compare(app, vscode.Uri.file(join(project, 'sem-par.txt')));
-    expect(ui.messages.join()).toContain('não existe em HML');
+    expect(ui.messages.join()).toContain('does not exist on HML');
   });
 });

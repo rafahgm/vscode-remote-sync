@@ -1,4 +1,4 @@
-# Remote Sync
+# SFTP File Sync
 
 Extensão do VS Code que recria o recurso Deployment das IDEs JetBrains: transferir arquivos entre o projeto local e servidores remotos via SFTP.
 

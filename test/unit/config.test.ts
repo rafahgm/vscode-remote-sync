@@ -15,24 +15,24 @@ describe('parseConfig', () => {
   });
 
   it.each([
-    ['dois padrões', [server({ default: true }), server({ name: 'b', default: true })], /um Servidor padrão/],
-    ['nomes repetidos', [server(), server()], /mais de um Servidor/],
-    ['alias e inline', [server({ host: 'x' })], /não os dois/],
-    ['alias que vira opção', [server({ sshHost: '-oProxyCommand=x' })], /inválidos/],
-    ['raiz relativa', [server({ root: 'www' })], /absoluto/],
-    ['remoto fora da raiz', [server({ mappings: [{ local: '.', remote: '../x' }] })], /não saia/],
-    ['sobreposição', [server({ mappings: [{ local: '.', remote: 'a' }, { local: 'b', remote: 'b' }] })], /sobrepostos/],
-    ['campo com erro de digitação', [server({ exlude: [] })], /desconhecido/],
+    ['dois padrões', [server({ default: true }), server({ name: 'b', default: true })], /only one default/],
+    ['nomes repetidos', [server(), server()], /more than one Server/],
+    ['alias e inline', [server({ host: 'x' })], /not both/],
+    ['alias que vira opção', [server({ sshHost: '-oProxyCommand=x' })], /invalid characters/],
+    ['raiz relativa', [server({ root: 'www' })], /absolute path/],
+    ['remoto fora da raiz', [server({ mappings: [{ local: '.', remote: '../x' }] })], /stays inside/],
+    ['sobreposição', [server({ mappings: [{ local: '.', remote: 'a' }, { local: 'b', remote: 'b' }] })], /Overlapping/],
+    ['campo com erro de digitação', [server({ exlude: [] })], /Unknown field/],
   ])('recusa %s', (_, servers, message) => {
     expect(() => parse(...servers)).toThrow(message);
   });
 
   it('aponta a linha do JSON inválido', () => {
-    expect(() => parseConfig('{\n  "servers": [ }')).toThrow(/linha 2/);
+    expect(() => parseConfig('{\n  "servers": [ }')).toThrow(/line 2/);
   });
 
   it('usa o único Servidor como padrão, mas não adivinha entre dois', () => {
     expect(defaultServer(parse(server())).name).toBe('hml');
-    expect(() => defaultServer(parse(server(), server({ name: 'b' })))).toThrow(/padrão/);
+    expect(() => defaultServer(parse(server(), server({ name: 'b' })))).toThrow(/default Server/);
   });
 });
