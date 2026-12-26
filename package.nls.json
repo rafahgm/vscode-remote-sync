@@ -14,5 +14,5 @@
   "command.browser.download": "Download",
   "command.browser.rename": "Rename…",
   "command.browser.delete": "Delete",
-  "view.browser": "Remote Browser (SFTP File Sync)"
+  "view.browser": "Remote Browser"
 }

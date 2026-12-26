@@ -274,14 +274,24 @@
         "url": "./schemas/sftp-file-sync.schema.json"
       }
     ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "sftpFileSync",
+          "title": "SFTP File Sync",
+          "icon": "images/activity-bar.svg"
+        }
+      ]
+    },
     "views": {
-      "explorer": [
+      "sftpFileSync": [
         {
           "id": "sftpFileSync.browser",
           "name": "%view.browser%",
-          "when": "sftpFileSync.hasConfig",
-          "visibility": "collapsed"
-        },
+          "when": "sftpFileSync.hasConfig"
+        }
+      ],
+      "explorer": [
         {
           "id": "sftpFileSync.conflicts",
           "name": "%view.conflicts%",

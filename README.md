@@ -11,7 +11,7 @@ From the Explorer menu, the editor menu or the Command Palette:
 - **Upload** and **Download** files, folders and multiple selections, using the default server.
 - **Upload to…** and **Download from…** to pick a server.
 - **Compare with Remote**: a diff between a local file and the one on the default server.
-- **Remote Browser**, a view in the Explorer: open and edit files directly on the server, rename, delete and download. Saving writes to the server immediately and does not touch your local copy.
+- **Remote Browser**, a view with its own icon in the Activity Bar: open and edit files directly on the server, rename, delete and download. Saving writes to the server immediately and does not touch your local copy.
 
 Transfers only send what differs and never delete anything at the destination. The interface is available in English and Brazilian Portuguese.
 
