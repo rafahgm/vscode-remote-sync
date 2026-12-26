@@ -158,7 +158,12 @@ beforeAll(async () => {
   symlinkSync('sub/fundo', join(project, 'atalho'));
 
   const values = new Map<string, string>();
+  const state = new Map<string, unknown>();
   app = new App({
+    workspaceState: {
+      get: (key: string) => state.get(key),
+      update: async (key: string, value: unknown) => void state.set(key, value),
+    },
     globalStorageUri: { fsPath: join(dir, 'storage') },
     secrets: {
       get: async (k: string) => values.get(k),

@@ -77,7 +77,7 @@ beforeAll(async () => {
     host('comando', `HostName ${names.target}`, `ProxyCommand ${proxyCommand}`),
     host('quebrado', `HostName ${names.target}`, 'ProxyCommand sh -c "echo sem-rota >&2; exit 3"'),
     host('mudo', `HostName ${names.target}`, 'ProxyCommand sleep 60'),
-    host('sem-saida', 'HostName nao-existe', 'ProxyJump bastion'),
+    host('sem-saida', 'HostName 127.0.0.1', 'Port 1', 'ProxyJump bastion'),
     host('*', 'User deploy', `IdentityFile ${key}`, `UserKnownHostsFile ${knownHosts}`, 'GlobalKnownHostsFile /dev/null'),
   ].join('\n'));
 }, 180_000);
