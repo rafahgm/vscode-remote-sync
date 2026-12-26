@@ -2,7 +2,7 @@
   "name": "sftp-file-sync",
   "displayName": "SFTP File Sync",
   "description": "%description%",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "rafahgm",
   "author": {
     "name": "Rafael Morais"
