@@ -123,7 +123,6 @@ describe('alias do ssh config', () => {
     const resolved = await resolveConnection({ kind: 'alias', alias: 'teste' }, options);
     expect(resolved).toMatchObject({ host: '127.0.0.1', port, username: 'deploy', identityFiles: [plainKey] });
     (await connect(resolved, deps('', false))).end();
-    await expect(resolveConnection({ kind: 'alias', alias: 'pulo' }, options)).rejects.toThrow(/proxyjump/);
   });
 });
 

@@ -133,12 +133,16 @@ export function reportError(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   log().error(message);
   const prefix = error instanceof ConfigError ? `${CONFIG_PATH}: ` : '';
-  void vscode.window.showErrorMessage(`SFTP File Sync: ${prefix}${message}`);
+  const showLog = t('Show log');
+  void vscode.window.showErrorMessage(`SFTP File Sync: ${prefix}${message}`, showLog).then((choice) => {
+    if (choice === showLog) log().show();
+  });
 }
 
 function dependencies(context: vscode.ExtensionContext): ConnectDependencies {
   const id = (keyPath: string) => `passphrase:${keyPath}`;
   return {
+    log: (message) => log().info(message),
     secrets: {
       get: (path) => context.secrets.get(id(path)),
       store: (path, value) => context.secrets.store(id(path), value),

@@ -219,7 +219,7 @@ function logSummary(direction: Direction, server: Server, summary: Summary): voi
   const { name, count } = words(direction, server.name);
   for (const item of summary.transferred) log().info(`${name}: ${item.localPath} (${server.name}:${item.remotePath})`);
   for (const { item } of summary.conflicts) log().info(`${t('Conflict')}: ${item.localPath} (${server.name}).`);
-  for (const { item, message } of summary.errors) log().error(`${item.localPath}: ${message}`);
+  for (const { item, message } of summary.errors) log().error(`${item.localPath} (${server.name}:${item.remotePath}): ${message}`);
   if (summary.timeNotPreserved) {
     log().warn(t('Could not preserve the modification time of {0} file(s).', summary.timeNotPreserved));
   }

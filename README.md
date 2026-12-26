@@ -15,13 +15,14 @@ From the Explorer menu, the editor menu or the Command Palette:
 
 Transfers only send what differs and never delete anything at the destination. The interface is available in English and Brazilian Portuguese.
 
-Not yet supported: creating files and folders in the Remote Browser, `ProxyJump` / `ProxyCommand`, and password authentication.
+Not yet supported: creating files and folders in the Remote Browser, and password authentication.
 
 ## Requirements
 
 - Tested on Linux (including WSL). Native Windows and macOS are untested; `ssh-agent` is only used when `SSH_AUTH_SOCK` is set.
 - The OpenSSH client (`ssh` and `ssh-keygen`) on the machine where the extension runs.
 - Authentication with `ssh-agent` or a private key.
+- To go through a bastion, use `sshHost` with an alias that has `ProxyJump` or `ProxyCommand` in `~/.ssh/config`. Each jump host has its own host key check and keys. A `ProxyCommand` runs in your shell, as it does with `ssh`.
 - On WSL, the extension uses the Linux `~/.ssh` and `ssh-agent`, not the Windows ones.
 
 ## Configuration
