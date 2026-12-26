@@ -11,7 +11,7 @@ Um destino remoto configurado no projeto, com nome, dados de conexão SFTP e uma
 _Evitar_: Host, remoto, deployment, conexão
 
 **Servidor padrão**:
-O Servidor usado pelas ações quando nenhum outro é escolhido explicitamente. Há no máximo um por projeto.
+O Servidor usado pelas ações quando nenhum outro é escolhido explicitamente. O projeto pode marcar um, e cada pessoa pode escolher outro para si.
 _Evitar_: Servidor default, servidor ativo
 
 **Raiz do servidor**:

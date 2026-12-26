@@ -25,7 +25,7 @@ export class App {
   readonly pool: ConnectionPool;
   readonly conflicts = new ConflictsView();
   readonly remoteFs = new RemoteFsProvider((location) => this.remoteSession(location));
-  readonly browser = new RemoteTree(this.remoteFs);
+  readonly browser = new RemoteTree(this.remoteFs, (folder) => this.chosenServer(folder));
   private readonly registros = new Map<string, Promise<Registro>>();
 
   constructor(private readonly context: vscode.ExtensionContext) {
@@ -36,6 +36,15 @@ export class App {
     const target = await resolveConnection(server.connection);
     const session = await this.pool.get(target);
     return { session, address: `${target.username}@${target.host}:${target.port}` };
+  }
+
+  /** O Servidor padrão que a pessoa escolheu para o projeto, se escolheu. */
+  chosenServer(folder: string): string | undefined {
+    return this.context.workspaceState.get<string>(`defaultServer:${folder}`);
+  }
+
+  async chooseServer(folder: string, name: string | undefined): Promise<void> {
+    await this.context.workspaceState.update(`defaultServer:${folder}`, name);
   }
 
   registro(folder: string): Promise<Registro> {

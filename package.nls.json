@@ -5,6 +5,7 @@
   "command.download": "Download",
   "command.downloadFrom": "Download from…",
   "command.compare": "Compare with Remote",
+  "command.selectServer": "Select Default Server",
   "command.conflict.overwrite": "Overwrite",
   "command.conflict.overwriteLocal": "Overwrite Local",
   "command.conflict.diff": "Show Diff",

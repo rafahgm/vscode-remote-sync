@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultServer, parseConfig } from '../../src/config/parseConfig';
+import { defaultServer, findDefault, parseConfig } from '../../src/config/parseConfig';
 
 const server = (extra: object = {}) => ({
   name: 'hml', sshHost: 'hml', root: '/var/www', mappings: [{ local: '.', remote: 'site' }], ...extra,
@@ -34,5 +34,17 @@ describe('parseConfig', () => {
   it('usa o único Servidor como padrão, mas não adivinha entre dois', () => {
     expect(defaultServer(parse(server())).name).toBe('hml');
     expect(() => defaultServer(parse(server(), server({ name: 'b' })))).toThrow(/default Server/);
+  });
+
+  it('a escolha da pessoa vale mais que o padrão da configuração, enquanto o Servidor existir', () => {
+    const config = parse(server({ default: true }), server({ name: 'b' }));
+    expect(defaultServer(config, 'b').name).toBe('b');
+    expect(defaultServer(config, 'removido').name).toBe('hml');
+  });
+
+  it('sem padrão na configuração, só há um depois da escolha', () => {
+    const config = parse(server(), server({ name: 'b' }));
+    expect(findDefault(config)).toBeUndefined();
+    expect(findDefault(config, 'b')?.name).toBe('b');
   });
 });

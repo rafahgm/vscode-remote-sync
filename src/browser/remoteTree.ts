@@ -1,5 +1,6 @@
 import { posix } from 'node:path';
 import * as vscode from 'vscode';
+import { findDefault } from '../config/parseConfig';
 import { readConfig } from '../config/readConfig';
 import { t } from '../l10n';
 import { log } from '../log';
@@ -15,7 +16,10 @@ export class RemoteTree implements vscode.TreeDataProvider<BrowserNode> {
   private readonly changes = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.changes.event;
 
-  constructor(private readonly files: RemoteFsProvider) {}
+  constructor(
+    private readonly files: RemoteFsProvider,
+    private readonly chosenServer: (folder: string) => string | undefined,
+  ) {}
 
   refresh(): void {
     this.changes.fire();
@@ -46,13 +50,14 @@ export class RemoteTree implements vscode.TreeDataProvider<BrowserNode> {
     for (const folder of folders) {
       try {
         const config = await readConfig(folder.uri);
+        const current = config && findDefault(config, this.chosenServer(folder.uri.fsPath));
         for (const server of config?.servers ?? []) {
           nodes.push({
             type: 'server',
             folder: folder.uri.fsPath,
             server: server.name,
             root: server.root,
-            isDefault: server.isDefault,
+            isDefault: server === current,
             project: folders.length > 1 ? folder.name : undefined,
           });
         }

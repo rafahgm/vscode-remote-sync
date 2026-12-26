@@ -34,12 +34,22 @@ export function parseConfig(text: string): Config {
   return { exclude: stringList(root.exclude, '"exclude"'), servers };
 }
 
-/** O Servidor padrão; com um único Servidor configurado, ele mesmo. */
-export function defaultServer(config: Config): Server {
-  const found = config.servers.find((s) => s.isDefault);
+/**
+ * O Servidor padrão: o que a pessoa escolheu, se ainda existir; senão o marcado na configuração;
+ * com um único Servidor configurado, ele mesmo.
+ */
+export function findDefault(config: Config, chosen?: string): Server | undefined {
+  return (
+    config.servers.find((s) => s.name === chosen) ??
+    config.servers.find((s) => s.isDefault) ??
+    (config.servers.length === 1 ? config.servers[0] : undefined)
+  );
+}
+
+export function defaultServer(config: Config, chosen?: string): Server {
+  const found = findDefault(config, chosen);
   if (found) return found;
-  if (config.servers.length === 1) return config.servers[0];
-  throw new ConfigError(t('No default Server is defined. Mark one with "default": true.'));
+  throw new ConfigError(t('No default Server is defined. Choose one in the status bar or mark one with "default": true.'));
 }
 
 function parseServer(raw: unknown, index: number): Server {

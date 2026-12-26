@@ -13,7 +13,6 @@
   "\"servers\" must be a list with at least one Server.": "\"servers\" deve ser uma lista com pelo menos um Servidor.",
   "There is more than one Server named \"{0}\".": "Há mais de um Servidor chamado \"{0}\".",
   "There can be only one default Server (\"default\": true).": "Só pode haver um Servidor padrão (\"default\": true).",
-  "No default Server is defined. Mark one with \"default\": true.": "Nenhum Servidor padrão definido. Marque um com \"default\": true.",
   "in Server \"{0}\"": "no Servidor \"{0}\"",
   "\"root\" {0} must be an absolute path.": "\"root\" {0} deve ser um caminho absoluto.",
   "\"default\" {0} must be true or false.": "\"default\" {0} deve ser true ou false.",
@@ -126,5 +125,11 @@
   "Authenticated with {0}": "Autenticado com {0}",
   "Connection refused by {0}:{1}.": "Conexão recusada por {0}:{1}.",
   "Timed out connecting to {0}:{1}.": "Tempo esgotado ao conectar a {0}:{1}.",
-  "{0}:{1} is unreachable.": "{0}:{1} está inacessível."
+  "{0}:{1} is unreachable.": "{0}:{1} está inacessível.",
+  "No default Server is defined. Choose one in the status bar or mark one with \"default\": true.": "Nenhum Servidor padrão definido. Escolha um na barra de status ou marque um com \"default\": true.",
+  "SFTP File Sync: default Server": "SFTP File Sync: Servidor padrão",
+  "Server used by Upload, Download and Compare. Click to change.": "Servidor usado por Upload, Download e Comparar. Clique para mudar.",
+  "current": "atual",
+  "default in the configuration": "padrão na configuração",
+  "Choose the default Server": "Escolha o Servidor padrão"
 }

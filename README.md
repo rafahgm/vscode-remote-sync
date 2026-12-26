@@ -10,6 +10,7 @@ From the Explorer menu, the editor menu or the Command Palette:
 
 - **Upload** and **Download** files, folders and multiple selections, using the default server.
 - **Upload to…** and **Download from…** to pick a server.
+- **Default server in the status bar**: click it to choose the server used by Upload, Download and Compare. The choice is yours only, kept per workspace, and does not change the configuration file.
 - **Compare with Remote**: a diff between a local file and the one on the default server.
 - **Remote Browser**, a view with its own icon in the Activity Bar: open and edit files directly on the server, rename, delete and download. Saving writes to the server immediately and does not touch your local copy.
 
@@ -56,7 +57,7 @@ Create `.vscode/sftp-file-sync.json` in your project. If it does not exist, the 
 | --- | --- |
 | `exclude` | Globs that are never transferred. Can be set globally and per server. |
 | `name` | Name of the server. |
-| `default` | Marks the server used by Upload, Download and Compare. |
+| `default` | Marks the server used by Upload, Download and Compare, unless you pick another in the status bar. |
 | `sshHost` | An alias from `~/.ssh/config`. Use it instead of the four fields below. |
 | `host`, `port`, `username`, `privateKey` | Inline connection settings. |
 | `root` | Absolute path on the server. |

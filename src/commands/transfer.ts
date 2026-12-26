@@ -2,7 +2,7 @@ import { posix, relative, sep } from 'node:path';
 import * as vscode from 'vscode';
 import { reportError, saveDirty, type App } from '../app';
 import { CONFIG_PATH, readConfig } from '../config/readConfig';
-import { defaultServer } from '../config/parseConfig';
+import { defaultServer, findDefault } from '../config/parseConfig';
 import type { Config, Server } from '../config/types';
 import { log } from '../log';
 import { exclusionFilter } from '../paths/exclusions';
@@ -61,7 +61,7 @@ export async function transfer(
 export async function compare(app: App, clicked?: vscode.Uri): Promise<void> {
   try {
     const uri = clicked ?? vscode.window.activeTextEditor?.document.uri;
-    const context = await prepare(uri ? [uri] : [], false);
+    const context = await prepare(app, uri ? [uri] : [], false);
     if (!context) return;
     const { server, project, paths } = context;
     const remotePath = toRemotePath(server, paths[0]);
@@ -79,7 +79,7 @@ export async function compare(app: App, clicked?: vscode.Uri): Promise<void> {
   }
 }
 
-async function prepare(uris: vscode.Uri[], choose: ServerChoice) {
+async function prepare(app: App, uris: vscode.Uri[], choose: ServerChoice) {
   if (!uris.length || uris.some((u) => u.scheme !== 'file')) {
     throw new Error(t('Open or select a local file or folder.'));
   }
@@ -88,12 +88,13 @@ async function prepare(uris: vscode.Uri[], choose: ServerChoice) {
   if (!folder || uris.some(other)) throw new Error(t('Select items from a single open project.'));
   const config = await loadOrCreateConfig(folder);
   if (!config) return undefined;
+  const chosen = app.chosenServer(folder.uri.fsPath);
   const server =
     typeof choose === 'object'
       ? config.servers.find((s) => s.name === choose.name)
       : choose
-        ? await pickServer(config)
-        : defaultServer(config);
+        ? await pickServer(config, findDefault(config, chosen))
+        : defaultServer(config, chosen);
   if (!server) return undefined;
   const project = folder.uri.fsPath;
   const paths = uris.map((u) => relative(project, u.fsPath).split(sep).join(posix.sep));
@@ -101,7 +102,7 @@ async function prepare(uris: vscode.Uri[], choose: ServerChoice) {
 }
 
 async function run(app: App, direction: Direction, choose: ServerChoice, uris: vscode.Uri[]): Promise<void> {
-  const context = await prepare(uris, choose);
+  const context = await prepare(app, uris, choose);
   if (!context) return;
   const { folder, project, paths, server, exclude } = context;
   const text = words(direction, server.name);

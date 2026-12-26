@@ -1,16 +1,18 @@
 import * as vscode from 'vscode';
-import { App } from './app';
+import { App, reportError } from './app';
 import { SCHEME } from './browser/remoteFsProvider';
 import { deleteEntry, downloadEntry, renameEntry } from './commands/browser';
 import { overwrite, showDiff, skip } from './commands/conflicts';
 import { compare, transfer } from './commands/transfer';
 import { CONFIG_PATH } from './config/readConfig';
 import type { PendingConflict } from './conflicts/conflictsView';
+import { DefaultServerStatus } from './defaultServerStatus';
 import { setTranslator } from './l10n';
 
 export function activate(context: vscode.ExtensionContext): void {
   setTranslator((message, ...args) => vscode.l10n.t(message, ...args));
   const app = new App(context);
+  const status = new DefaultServerStatus(app);
   const command = vscode.commands.registerCommand;
   const watcher = vscode.workspace.createFileSystemWatcher(`**/${CONFIG_PATH}`);
   // A view só aparece em projetos que têm configuração.
@@ -26,11 +28,15 @@ export function activate(context: vscode.ExtensionContext): void {
     );
     await vscode.commands.executeCommand('setContext', 'sftpFileSync.hasConfig', found.includes(true));
     app.browser.refresh();
+    await status.update();
   };
   void configChanged();
   context.subscriptions.push(
     { dispose: () => app.pool.dispose() },
     watcher,
+    status,
+    vscode.window.onDidChangeActiveTextEditor(() => status.update()),
+    command('sftpFileSync.selectServer', () => status.select().catch(reportError)),
     watcher.onDidCreate(configChanged),
     watcher.onDidChange(configChanged),
     watcher.onDidDelete(configChanged),

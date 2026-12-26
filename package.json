@@ -79,6 +79,11 @@
         "category": "SFTP File Sync"
       },
       {
+        "command": "sftpFileSync.selectServer",
+        "title": "%command.selectServer%",
+        "category": "SFTP File Sync"
+      },
+      {
         "command": "sftpFileSync.conflict.overwrite",
         "title": "%command.conflict.overwrite%",
         "category": "SFTP File Sync",
@@ -181,6 +186,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "sftpFileSync.selectServer",
+          "when": "sftpFileSync.hasConfig"
+        },
         {
           "command": "sftpFileSync.conflict.overwrite",
           "when": "false"
